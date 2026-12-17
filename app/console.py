@@ -9,14 +9,14 @@ from typing import Any, Callable, Dict
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractButton, QHBoxLayout, QLabel,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QHBoxLayout, QStackedWidget,
+                               QVBoxLayout, QWidget)
 
 from . import backdrop, branding, i18n, motion, theme
 from .history_page import HistoryPage
 from .icons import app_icon
 from .settings_page import GeneralSettingsPage, InterfaceSettingsPage
-from .widgets import FlatButton
+from .widgets import FlatButton, HoverMixin
 
 NAV = [
     ("general", "通用设置", "settings"),
@@ -53,7 +53,7 @@ class TintSurface(QWidget):
             p.drawLine(self.width() - 1, 0, self.width() - 1, self.height())
 
 
-class NavItem(QAbstractButton):
+class NavItem(HoverMixin, QAbstractButton):
     """左侧导航项：图标 + 文字，选中时左侧一条强调色指示条。
 
     悬停底色与选中态都是渐变：切换标签时选中块淡入、指示条从中间长出来，
@@ -69,14 +69,9 @@ class NavItem(QAbstractButton):
         self.setFont(theme.ui_font(10))
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.setFixedHeight(40)
-        self._hover = 0.0
         self._sel = 0.0
-        self._hover_tween = motion.Tween(self, self._set_hover, base=120)
+        self._init_hover(120)
         self._sel_tween = motion.Tween(self, self._set_sel, base=190)
-
-    def _set_hover(self, value: float):
-        self._hover = value
-        self.update()
 
     def _set_sel(self, value: float):
         self._sel = value
@@ -88,14 +83,6 @@ class NavItem(QAbstractButton):
 
     def sizeHint(self):                            # noqa: N802
         return QSize(184, 40)
-
-    def enterEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(0.0)
-        super().leaveEvent(event)
 
     def paintEvent(self, event):                   # noqa: N802
         p = QPainter(self)
@@ -176,20 +163,15 @@ class ConsoleWindow(QWidget):
         nav_lay.setContentsMargins(12, 18, 12, 16)
         nav_lay.setSpacing(2)
 
-        title = QLabel(branding.APP_NAME)
-        title.setFont(theme.ui_font(12, QFont.Weight.DemiBold))
-        title.setStyleSheet(f"color: {theme.C.TEXT.name()};")
+        title = theme.label(branding.APP_NAME, 12, weight=QFont.Weight.DemiBold)
         title.setWordWrap(True)
         nav_lay.addWidget(title)
-        sub = QLabel(f"{i18n.T(branding.TAGLINE)} · v{branding.VERSION}")
-        sub.setFont(theme.ui_font(7))
-        sub.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
+        sub = theme.label(f"{i18n.T(branding.TAGLINE)} · v{branding.VERSION}", 7,
+                          theme.C.TEXT_TERTIARY)
         nav_lay.addWidget(sub)
 
-        self.nav_status = QLabel("—")
-        self.nav_status.setFont(theme.ui_font(7))
+        self.nav_status = theme.label("—", 7, theme.C.TEXT_TERTIARY, extra="padding-top:4px;")
         self.nav_status.setWordWrap(True)
-        self.nav_status.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()}; padding-top:4px;")
         nav_lay.addWidget(self.nav_status)
         nav_lay.addSpacing(12)
 
@@ -252,11 +234,19 @@ class ConsoleWindow(QWidget):
         self.update()
         self.appearance_changed.emit()
 
-    def _on_config_changed(self):
-        """任一页改了配置：三页都重读一次（间隔 / 自启 / 插件列表可能互相影响）。"""
+    def _reload_all_pages(self):
+        """三页都重读一次（间隔 / 自启 / 插件列表可能互相影响）。"""
         self.general_page.reload(self.config)
         self.history_page.reload()
         self.iface_page.reload(self.config)
+
+    def current_page(self) -> str:
+        """当前显示的页 key（"general" | "stats" | "iface"）。"""
+        return self._current
+
+    def _on_config_changed(self):
+        """任一页改了配置：三页都重读一次，再通知主程序。"""
+        self._reload_all_pages()
         self.config_changed.emit()
 
     # ------------------------------------------------------------------ #
@@ -300,8 +290,6 @@ class ConsoleWindow(QWidget):
 
     def set_reading(self, reading: bool):
         """与悬浮面板同步：读的时候「立即刷新」按钮转圈，读完停。"""
-        if not hasattr(self.btn_refresh, "_spin"):
-            return
         if reading:
             self.btn_refresh.start_spin()
         else:
@@ -339,13 +327,11 @@ class ConsoleWindow(QWidget):
         from .prompt_page import PromptDialog
 
         dlg = PromptDialog(self.config, device, self)
-        dlg.bundle_imported.connect(self._on_bundle_imported)
+        dlg.bundle_imported.connect(self.on_bundle_imported)
         dlg.exec()
 
-    def _on_bundle_imported(self):
-        self.general_page.reload(self.config)
-        self.history_page.reload()
-        self.iface_page.reload(self.config)
+    def on_bundle_imported(self):
+        self._reload_all_pages()
         self.config_changed.emit()
 
     def import_bundle(self, path: str) -> bool:
@@ -361,9 +347,7 @@ class ConsoleWindow(QWidget):
             self._faded_in = True
             if motion.transitions_enabled():
                 motion.fade_in(self.shell, base=200, start=0.0)
-        self.general_page.reload(self.config)
-        self.history_page.reload()
-        self.iface_page.reload(self.config)
+        self._reload_all_pages()
         self._reload_current()
         self.opened.emit()
 

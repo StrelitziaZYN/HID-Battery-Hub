@@ -12,7 +12,7 @@ import ctypes
 import ctypes.wintypes as wt
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 import hid
 
@@ -41,19 +41,6 @@ class HidInterface:
     def uid(self) -> str:
         """同一物理设备的稳定标识（同一设备可能有多个集合，共用一个 PID/序列号）。"""
         return f"{self.vendor_id:04X}:{self.product_id:04X}:{self.serial_number or self.interface_number}"
-
-    def as_dict(self) -> Dict[str, Any]:
-        return {
-            "vendor_id": self.vendor_id,
-            "product_id": self.product_id,
-            "usage_page": self.usage_page,
-            "usage": self.usage,
-            "product": self.product_string,
-            "manufacturer": self.manufacturer,
-            "serial": self.serial_number,
-            "interface": self.interface_number,
-            "path": self.path.decode(errors="ignore") if isinstance(self.path, (bytes, bytearray)) else str(self.path),
-        }
 
 
 @dataclass

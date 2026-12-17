@@ -9,10 +9,74 @@ from __future__ import annotations
 from PySide6.QtCore import (QAbstractAnimation, QEasingCurve, Property, QPointF, QPropertyAnimation,
                             QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractButton, QHBoxLayout, QLabel, QSlider,
-                               QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDialog, QFrame, QGraphicsDropShadowEffect,
+                               QHBoxLayout, QLabel, QScrollArea, QSlider, QSizePolicy,
+                               QVBoxLayout, QWidget)
 
 from . import i18n, motion, theme
+from .scanner import connection_label
+
+
+def clear_layout(layout, keep: int = 0) -> None:
+    """清空布局里的控件与子布局；`keep` 保留尾部若干项（例如占位的 stretch）。"""
+    while layout.count() > keep:
+        item = layout.takeAt(0)
+        widget = item.widget()
+        if widget is not None:
+            widget.hide()
+            widget.setParent(None)
+            widget.deleteLater()
+            continue
+        child = item.layout()
+        if child is not None:
+            clear_layout(child)
+            child.deleteLater()
+
+
+def make_scroll_area(margins=(0, 0, 0, 0), spacing: int = 0, extra_qss: str = ""):
+    """透明滚动区 + 内容宿主，返回 (scroll, host, layout)。"""
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    scroll.setStyleSheet(theme.SCROLL_QSS + extra_qss)
+    host = QWidget()
+    host.setStyleSheet("background: transparent;")
+    layout = QVBoxLayout(host)
+    layout.setContentsMargins(*margins)
+    layout.setSpacing(spacing)
+    scroll.setWidget(host)
+    return scroll, host, layout
+
+
+def make_combo(parent=None, font_size: int = 9) -> QComboBox:
+    """统一样式的下拉框：INPUT_QSS + 正文字体。"""
+    w = QComboBox(parent)
+    w.setStyleSheet(theme.INPUT_QSS)
+    w.setFont(theme.ui_font(font_size))
+    return w
+
+
+class HoverMixin:
+    """悬停进度补间（0..1）：子类调用 `_init_hover(base)` 后即可参与悬停渐变。"""
+
+    _hover = 0.0
+
+    def _init_hover(self, base: int = 120):
+        self._hover = 0.0
+        self._hover_tween = motion.Tween(self, self._set_hover, base=base)
+
+    def _set_hover(self, value: float):
+        self._hover = value
+        self.update()
+
+    def enterEvent(self, event):                   # noqa: N802
+        self._hover_tween.to(1.0)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):                   # noqa: N802
+        self._hover_tween.to(0.0)
+        super().leaveEvent(event)
 
 
 class Surface(QWidget):
@@ -126,33 +190,20 @@ class Badge(QWidget):
                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self._text)
 
 
-class ListRow(QWidget):
+class ListRow(HoverMixin, QWidget):
     """卡片内的一条列表项：白底 + 细边框 + 悬停反馈（比纯分隔线更好辨形）。"""
 
     def __init__(self, parent=None, radius: int = 8):
         super().__init__(parent)
         self._radius = radius
-        self._hover = 0.0
         self._dimmed = False
-        self._hover_tween = motion.Tween(self, self._set_hover, base=120)
+        self._init_hover(120)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-
-    def _set_hover(self, value: float):
-        self._hover = value
-        self.update()
 
     def set_dimmed(self, dimmed: bool):
         """停用的接口整行压暗，和启用中的行一眼能分开。"""
         self._dimmed = bool(dimmed)
         self.update()
-
-    def enterEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(0.0)
-        super().leaveEvent(event)
 
     def paintEvent(self, event):                   # noqa: N802
         p = QPainter(self)
@@ -230,45 +281,6 @@ class Banner(QWidget):
         p.drawRoundedRect(r, 6, 6)
 
 
-class HoverFrame(QWidget):
-    """带悬停高亮的可点击卡片。"""
-
-    clicked = Signal()
-
-    def __init__(self, parent=None, radius: int = 8):
-        super().__init__(parent)
-        self._radius = radius
-        self._hover = 0.0
-        self._hover_tween = motion.Tween(self, self._set_hover, base=120)
-        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-
-    def _set_hover(self, value: float):
-        self._hover = value
-        self.update()
-
-    def enterEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(0.0)
-        super().leaveEvent(event)
-
-    def mouseReleaseEvent(self, event):            # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
-            self.clicked.emit()
-        super().mouseReleaseEvent(event)
-
-    def paintEvent(self, event):                   # noqa: N802
-        if self._hover > 0.004:
-            p = QPainter(self)
-            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(theme.mix(QColor(0, 0, 0, 0), theme.C.SURFACE_HOVER, self._hover))
-            p.drawRoundedRect(QRectF(self.rect()), self._radius, self._radius)
-
-
 class ElidedLabel(QLabel):
     """宽度不足时自动省略，避免撑破布局。"""
 
@@ -289,9 +301,6 @@ class ElidedLabel(QLabel):
     def sizeHint(self):                            # noqa: N802
         hint = super().sizeHint()
         return QSize(min(hint.width(), 160), hint.height())
-
-    def fullText(self) -> str:                     # noqa: N802
-        return self._full
 
     def resizeEvent(self, event):                  # noqa: N802
         self._refresh()
@@ -315,6 +324,7 @@ class _SpinGlyph:
 
     MIN_MS = 560
     TURN_MS = 720
+    _angle = 0.0                                   # 未启用旋转时恒为 0（类属性兜底）
 
     def _init_spin(self):
         self._angle = 0.0
@@ -344,6 +354,8 @@ class _SpinGlyph:
         return self._spin.state() == QAbstractAnimation.State.Running
 
     def start_spin(self):
+        if not hasattr(self, "_spin"):
+            return
         self._want_stop = False
         if self.is_spinning():
             return
@@ -354,6 +366,8 @@ class _SpinGlyph:
         self._spin_min.start()
 
     def stop_spin(self):
+        if not hasattr(self, "_spin"):
+            return
         if not self.is_spinning():
             if self._angle:
                 self._angle = 0.0
@@ -387,26 +401,29 @@ class _SpinGlyph:
         self._angle = 0.0
         self.update()
 
-    def _apply_spin(self, p: QPainter, center: QRectF | None = None):
-        """把画笔绕中心（或指定矩形中心）旋转当前角度。"""
-        if not self._angle:
-            return
-        c = (center or QRectF(self.rect())).center()
-        p.translate(c)
+    def _paint_spin(self, p: QPainter, center: QPointF, diameter: float, color: QColor):
+        """在当前角度画开口圆环（图标按钮与文字按钮共用）；不改变调用方的画笔状态。"""
+        p.save()
+        p.translate(center)
         p.rotate(self._angle)
-        p.translate(-c)
+        ring = QRectF(-diameter / 2, -diameter / 2, diameter, diameter)
+        pen = QPen(color, 1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(ring, 100 * 16, 280 * 16)
+        p.restore()
 
 
-class IconButton(_SpinGlyph, QAbstractButton):
+class IconButton(HoverMixin, _SpinGlyph, QAbstractButton):
     def __init__(self, glyph: str, parent=None, size: int = 30, icon_size: int = 10,
                  color: QColor | None = None, tooltip: str = "", spin: bool = False):
         super().__init__(parent)
         self._glyph = glyph
         self._icon_size = icon_size
         self._color = color or theme.C.TEXT_SECONDARY
-        self._hover = 0.0
         self._press = 0.0
-        self._hover_tween = motion.Tween(self, self._set_hover, base=120)
+        self._init_hover(120)
         self._press_tween = motion.Tween(self, self._set_press, base=90)
         self.setFixedSize(size, size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -417,24 +434,12 @@ class IconButton(_SpinGlyph, QAbstractButton):
         if spin:
             self._init_spin()
 
-    def _set_hover(self, value: float):
-        self._hover = value
-        self.update()
-
     def _set_press(self, value: float):
         self._press = value
         self.update()
 
     def sizeHint(self):                            # noqa: N802
         return QSize(self.width(), self.height())
-
-    def enterEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(0.0)
-        super().leaveEvent(event)
 
     def paintEvent(self, event):                   # noqa: N802
         p = QPainter(self)
@@ -448,21 +453,11 @@ class IconButton(_SpinGlyph, QAbstractButton):
         color = theme.mix(self._color, theme.C.TEXT, active)
         if not self.isEnabled():
             color = theme.tint(color, 90)
-        if hasattr(self, "_spin") and self._angle:
+        if self._angle:
             # 转圈时换成「开口圆环」：圆形箭头本身近似中心对称，只转头很难看出在动；
             # 圆环的开口/收尾角度一转就很明显，是明确的「正在读取」反馈。
-            p.save()
-            c = QRectF(self.rect()).center()
-            p.translate(c)
-            p.rotate(self._angle)
-            d = min(self.width(), self.height()) * 0.52   # 与 9pt 图标的视觉大小相当
-            ring = QRectF(-d / 2, -d / 2, d, d)
-            pen = QPen(color, 1.5)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(pen)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawArc(ring, 100 * 16, 280 * 16)
-            p.restore()
+            self._paint_spin(p, QRectF(self.rect()).center(),
+                             min(self.width(), self.height()) * 0.52, color)   # 与 9pt 图标的视觉大小相当
             return
         p.setFont(theme.icon_font(self._icon_size))
         p.setPen(QPen(color))
@@ -502,14 +497,14 @@ class BatteryBar(QWidget):
         if self._ratio > 0.004:
             ratio = max(0.04, self._ratio)
             color = theme.C.ACCENT if self._charging else theme.C.TEXT
-            if self._percent is not None and self._percent <= 15 and not self._charging:
+            if self._percent is not None and self._percent <= theme.BATTERY_CRITICAL and not self._charging:
                 color = theme.C.DANGER
             fill = QRectF(r.left(), r.top(), r.width() * ratio, r.height())
             p.setBrush(color)
             p.drawRoundedRect(fill, r.height() / 2, r.height() / 2)
 
 
-class DeviceRow(QWidget):
+class DeviceRow(HoverMixin, QWidget):
     """设备行：图标（仅用户上传过才显示）+ 名称 + 连接方式 + 电量。"""
 
     clicked = Signal(dict)
@@ -523,8 +518,7 @@ class DeviceRow(QWidget):
         # 不要给设备行（及其子控件）设 tooltip：Qt 会把子控件的 ToolTip 事件冒泡到父控件，
         # 鼠标停在名称/电量这些 QLabel 上也会弹出一整块系统样式的黑框，面板里不需要。
         self.setToolTip("")
-        self._hover = 0.0
-        self._hover_tween = motion.Tween(self, self._set_hover, base=110)
+        self._init_hover(110)
 
         lay = QHBoxLayout(self)
         lay.setContentsMargins(10, 6, 10, 6)
@@ -580,14 +574,13 @@ class DeviceRow(QWidget):
     def _percent_color(percent) -> str:
         if percent is None:
             return theme.C.TEXT_TERTIARY.name()
-        if percent <= 15:
+        if percent <= theme.BATTERY_CRITICAL:
             return theme.C.DANGER.name()
         return theme.C.TEXT.name()
 
     @staticmethod
     def _subtitle(device: dict) -> str:
-        conn = {1: i18n.T("有线 USB"), 2: i18n.T("2.4G 无线"),
-                3: i18n.T("蓝牙")}.get(device.get("connection"), i18n.T("连接未知"))
+        conn = connection_label(device.get("connection"), unknown="连接未知")
         parts = [conn]
         if device.get("charging"):
             parts.append(i18n.T("充电中"))
@@ -600,18 +593,6 @@ class DeviceRow(QWidget):
             self.clicked.emit(self.device)
         super().mouseReleaseEvent(event)
 
-    def _set_hover(self, value: float):
-        self._hover = value
-        self.update()
-
-    def enterEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(0.0)
-        super().leaveEvent(event)
-
     def paintEvent(self, event):                   # noqa: N802
         if self._hover > 0.004:
             p = QPainter(self)
@@ -621,7 +602,7 @@ class DeviceRow(QWidget):
             p.drawRoundedRect(QRectF(self.rect()), 8, 8)
 
 
-class ToggleSwitch(QAbstractButton):
+class ToggleSwitch(HoverMixin, QAbstractButton):
     def __init__(self, checked: bool = True, parent=None):
         super().__init__(parent)
         self.setCheckable(True)
@@ -630,20 +611,15 @@ class ToggleSwitch(QAbstractButton):
         self.setFixedSize(40, 22)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self._pos = 1.0 if checked else 0.0
-        self._hover = 0.0
         self._press = 0.0
         self._anim = QPropertyAnimation(self, b"handle", self)
         self._anim.setDuration(motion.duration(180))
         self._anim.setEasingCurve(motion.easing("decelerate"))
-        self._hover_tween = motion.Tween(self, self._set_hover, base=120)
+        self._init_hover(120)
         self._press_tween = motion.Tween(self, self._set_press, base=90)
         self.pressed.connect(lambda: self._press_tween.to(1.0))
         self.released.connect(lambda: self._press_tween.to(0.0))
         self.toggled.connect(self._on_toggle)
-
-    def _set_hover(self, value: float):
-        self._hover = value
-        self.update()
 
     def _set_press(self, value: float):
         self._press = value
@@ -665,14 +641,6 @@ class ToggleSwitch(QAbstractButton):
 
     handle = Property(float, _get_handle, _set_handle)
 
-    def enterEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(0.0)
-        super().leaveEvent(event)
-
     def paintEvent(self, event):                   # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -693,7 +661,7 @@ class ToggleSwitch(QAbstractButton):
         p.drawEllipse(QRectF(x, r.top() + 2, w, d))
 
 
-class FlatButton(_SpinGlyph, QAbstractButton):
+class FlatButton(HoverMixin, _SpinGlyph, QAbstractButton):
     """Fluent 次要按钮 / 强调按钮。"""
 
     def __init__(self, text: str, parent=None, primary: bool = False, glyph: str = "",
@@ -702,9 +670,8 @@ class FlatButton(_SpinGlyph, QAbstractButton):
         self.setText(text)
         self._primary = primary
         self._glyph = glyph
-        self._hover = 0.0
         self._press = 0.0
-        self._hover_tween = motion.Tween(self, self._set_hover, base=130)
+        self._init_hover(130)
         self._press_tween = motion.Tween(self, self._set_press, base=90)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
@@ -715,10 +682,6 @@ class FlatButton(_SpinGlyph, QAbstractButton):
         if spin and glyph:
             self._init_spin()
 
-    def _set_hover(self, value: float):
-        self._hover = value
-        self.update()
-
     def _set_press(self, value: float):
         self._press = value
         self.update()
@@ -728,14 +691,6 @@ class FlatButton(_SpinGlyph, QAbstractButton):
         if self._glyph:
             width += 18
         return QSize(max(78, width), 32)
-
-    def enterEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(0.0)
-        super().leaveEvent(event)
 
     def paintEvent(self, event):                   # noqa: N802
         p = QPainter(self)
@@ -771,17 +726,9 @@ class FlatButton(_SpinGlyph, QAbstractButton):
         start = r.center().x() - total / 2
         if self._glyph:
             box = QRectF(start, r.top(), 14, r.height())
-            if hasattr(self, "_spin") and self._angle:
+            if self._angle:
                 # 与图标按钮一致：读取时改画旋转的开口圆环，动感明显
-                p.save()
-                p.translate(box.center())
-                p.rotate(self._angle)
-                pen = QPen(fg, 1.5)
-                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                p.setPen(pen)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawArc(QRectF(-6, -6, 12, 12), 100 * 16, 280 * 16)
-                p.restore()
+                self._paint_spin(p, box.center(), 12.0, fg)
             else:
                 p.setPen(fg)
                 p.drawText(box, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
@@ -834,7 +781,7 @@ class DragArea(QWidget):
         super().mouseReleaseEvent(event)
 
 
-class _SegButton(QAbstractButton):
+class _SegButton(HoverMixin, QAbstractButton):
     """分段控件里的一段：只画文字，选中底板由 Segmented 统一滑动绘制。"""
 
     def __init__(self, text: str, parent=None):
@@ -845,29 +792,16 @@ class _SegButton(QAbstractButton):
         self.setFont(theme.ui_font(8))
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self._on = 0.0
-        self._hover = 0.0
         self._on_tween = motion.Tween(self, self._set_on, base=180)
-        self._hover_tween = motion.Tween(self, self._set_hover, base=120)
+        self._init_hover(120)
 
     def _set_on(self, value: float):
         self._on = value
         self.update()
 
-    def _set_hover(self, value: float):
-        self._hover = value
-        self.update()
-
     def setChecked(self, checked: bool):           # noqa: N802
         super().setChecked(checked)
         self._on_tween.to(1.0 if checked else 0.0)
-
-    def enterEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(0.0)
-        super().leaveEvent(event)
 
     def sizeHint(self):                            # noqa: N802
         return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 26, 26)
@@ -973,7 +907,7 @@ class Segmented(QWidget):
             self.changed.emit(key)
 
 
-class FluentSlider(QSlider):
+class FluentSlider(HoverMixin, QSlider):
     """Fluent 风格滑块：自绘轨道与圆钮，点轨道即跳到该位置。
 
     交互自己接管（原生 QSlider 点击轨道只按 pageStep 跳，手感不对），
@@ -998,17 +932,12 @@ class FluentSlider(QSlider):
         self.setMinimumWidth(120)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-        self._hover = 0.0
-        self._hover_tween = motion.Tween(self, self._set_hover, base=110)
+        self._init_hover(110)
         self._pressed = False
         self.valueChanged.connect(lambda *_: self.update())
         self.rangeChanged.connect(lambda *_: self.update())
 
     # ------------------------------------------------------------------ #
-    def _set_hover(self, value: float):
-        self._hover = float(value)
-        self.update()
-
     def _handle_diameter(self) -> float:
         return 14.0 + 2.0 * self._hover - (2.0 if self._pressed else 0.0)
 
@@ -1026,14 +955,6 @@ class FluentSlider(QSlider):
         return int(round(low + ratio * (high - low)))
 
     # ------------------------------------------------------------------ #
-    def enterEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):                   # noqa: N802
-        self._hover_tween.to(0.0)
-        super().leaveEvent(event)
-
     def focusInEvent(self, event):                 # noqa: N802
         super().focusInEvent(event)
         self.update()
@@ -1102,3 +1023,96 @@ class FluentSlider(QSlider):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(ring, 2))
             p.drawEllipse(handle.adjusted(-2.5, -2.5, 2.5, 2.5))
+
+
+class PageHeader(QWidget):
+    """页面头部：返回按钮 + 标题 + 副标题 + 右侧插槽。
+
+    `embedded` 时隐藏返回按钮（主窗口的标签页里不需要返回）；
+    `drag` 时头部空白处可拖动整个窗口（悬浮面板用）。
+    """
+
+    back_requested = Signal()
+
+    def __init__(self, title: str, subtitle: str = "", embedded: bool = False, parent=None,
+                 spacing: int = 6, right_margins=(0, 4, 0, 0), right_spacing: int = 8,
+                 subtitle_wrap: bool = True, back_top: bool = True, drag: bool = False):
+        super().__init__(parent)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.bar = DragArea() if drag else QWidget()
+        outer.addWidget(self.bar)
+        head = QHBoxLayout(self.bar)
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(spacing)
+
+        self.btn_back = IconButton(theme.ICON["back"], size=28, icon_size=9,
+                                   tooltip=i18n.T("返回"))
+        self.btn_back.clicked.connect(lambda *_: self.back_requested.emit())
+        if back_top:
+            head.addWidget(self.btn_back, 0, Qt.AlignmentFlag.AlignTop)
+        else:
+            head.addWidget(self.btn_back)
+        if embedded:
+            self.btn_back.hide()
+
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(2)
+        lb = theme.label(title, 13, weight=QFont.Weight.DemiBold, extra="background: transparent;")
+        title_col.addWidget(lb)
+        if subtitle:
+            sb = theme.label(subtitle, 7, theme.C.TEXT_TERTIARY, extra="background: transparent;")
+            sb.setWordWrap(subtitle_wrap)
+            title_col.addWidget(sb)
+        head.addLayout(title_col, 1)
+
+        self.right = QHBoxLayout()
+        self.right.setContentsMargins(*right_margins)
+        self.right.setSpacing(right_spacing)
+        head.addLayout(self.right, 0)
+
+
+class SurfaceDialog(QDialog):
+    """无边框弹窗外壳：透明窗 + 圆角卡片 + 投影 + 标题。"""
+
+    def __init__(self, parent=None, width: int = 0, outer: int = 16,
+                 padding=(18, 14, 18, 14), spacing: int = 8, shadow=(40, 12),
+                 title: str = "", title_size: int = 12):
+        super().__init__(parent)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setModal(True)
+        if width:
+            self.setFixedWidth(width)
+
+        outer_lay = QVBoxLayout(self)
+        outer_lay.setContentsMargins(outer, outer, outer, outer)
+        self.surface = Surface(radius=12)
+        effect = QGraphicsDropShadowEffect(self)
+        effect.setBlurRadius(shadow[0])
+        effect.setOffset(0, shadow[1])
+        effect.setColor(QColor(0, 0, 0, 70))
+        self.surface.setGraphicsEffect(effect)
+        outer_lay.addWidget(self.surface)
+
+        self.body = QVBoxLayout(self.surface)
+        self.body.setContentsMargins(*padding)
+        self.body.setSpacing(spacing)
+        if title:
+            self.body.addWidget(theme.label(title, title_size, weight=QFont.Weight.DemiBold))
+
+    def add_actions(self, ok_text: str, on_ok, cancel_text: str = "") -> FlatButton:
+        """底部按钮行：右对齐的「取消 + 主按钮」。"""
+        row = QHBoxLayout()
+        row.addStretch(1)
+        if cancel_text:
+            cancel = FlatButton(cancel_text)
+            cancel.clicked.connect(lambda *_: self.reject())
+            row.addWidget(cancel)
+        ok = FlatButton(ok_text, primary=True)
+        ok.clicked.connect(lambda *_: on_ok())
+        row.addWidget(ok)
+        self.body.addLayout(row)
+        return ok

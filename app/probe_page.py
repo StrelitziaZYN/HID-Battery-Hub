@@ -11,11 +11,10 @@ import time
 from typing import Any, Callable, Dict, List
 
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import QHBoxLayout, QPlainTextEdit, QVBoxLayout, QWidget
 
 from . import i18n, theme
-from .scanner import probe_interfaces
+from .scanner import connection_label, probe_interfaces
 from .widgets import Badge, FlatButton
 
 
@@ -49,11 +48,10 @@ class ProbePanel(QWidget):
         bar.addStretch(1)
         root.addLayout(bar)
 
-        hint = QLabel(i18n.T("点击「开始调试」才会对已启用接口的厂商私有集合"
-                      "（Usage Page ≥ 0xFF00）发一次电量命令；平时不发送任何探测包。"))
+        hint = theme.label(i18n.T("点击「开始调试」才会对已启用接口的厂商私有集合"
+                                  "（Usage Page ≥ 0xFF00）发一次电量命令；平时不发送任何探测包。"),
+                           7, theme.C.TEXT_TERTIARY)
         hint.setWordWrap(True)
-        hint.setFont(theme.ui_font(7))
-        hint.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
         root.addWidget(hint)
 
         self.text = QPlainTextEdit()
@@ -96,8 +94,7 @@ class ProbePanel(QWidget):
                 lines.append(f"[{item['usage_page']:#06x}/{item['usage']:#04x}] "
                              f"PID {item['product_id']:#06x} · {item['product']}")
                 if item["ok"]:
-                    conn = {1: i18n.T("有线"), 2: i18n.T("2.4G"),
-                            3: i18n.T("蓝牙")}.get(item.get("connection"), i18n.T("未知"))
+                    conn = connection_label(item.get("connection"), short=True, unknown="未知")
                     lines.append("   " + i18n.TF("电量 {}% · {} · {}", item['percent'],
                                  i18n.T("充电中") if item['charging'] else i18n.T("放电中"), conn))
                 else:

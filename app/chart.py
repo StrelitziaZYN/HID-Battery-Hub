@@ -48,9 +48,6 @@ class LineChart(QWidget):
     def minimumSizeHint(self) -> QSize:            # noqa: N802
         return QSize(180, 130)
 
-    def aspect_ratio(self) -> tuple[int, int]:
-        return self._ratio
-
     # ------------------------------------------------------------------ #
     def set_data(self, points: Sequence[Tuple[int, float]], span: int,
                  label_fmt: str = "%H:%M", now: Optional[int] = None,

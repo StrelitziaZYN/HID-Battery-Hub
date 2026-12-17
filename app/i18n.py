@@ -109,7 +109,6 @@ _EN: dict[str, str] = {
     "30 秒": "30 s",
     "1 分钟": "1 min",
     "2 分钟": "2 min",
-    "5 分钟": "5 min",
     "刷新间隔": "Refresh interval",
     "设备清单与电量读数一起按此间隔刷新":
         "Device list and battery levels refresh together on this interval",
@@ -284,8 +283,6 @@ _EN: dict[str, str] = {
     "{} 次充电": "{} charging session(s)",
     "已合并 {} 种连接方式": "{} connection modes merged",
     "预计还能用 {}": "Estimated time left: {}",
-    "当前 {}% · 近 {} 天 {} 段放电 · 平均掉电 {}/小时 · 数据覆盖 {}":
-        "Now {}% · {} discharge segment(s) in the last {} days · avg drain {} per hour · data covers {}",
     "暂无预测": "No prediction yet",
     "当前 {}% · 继续积累放电记录后会自动给出估算":
         "Now {}% — an estimate will appear once more discharge records accumulate",

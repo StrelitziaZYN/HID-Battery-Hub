@@ -3,6 +3,19 @@
 版本号取自 `app/branding.py:VERSION`，同时写入 EXE 的 Windows 版本资源（文件版本 / 产品版本）。
 本文件按「对外可见的行为变化」记录，不逐条罗列内部重构。
 
+## v1.6.1 · 2026-12-17 · 内部代码精简（行为不变）
+
+### 变更
+
+- 统一界面公共组件：弹窗外壳 `SurfaceDialog`、页头 `PageHeader`、滚动区 `make_scroll_area`、
+  布局清理 `clear_layout`、标签/下拉框工厂 `theme.label` / `make_combo`、悬停补间 `HoverMixin`。
+- 统一配置保存：7 处「保存失败静默忽略」改走 `profiles.save_config_quiet`，行为与之前一致。
+- 连接方式文案收敛到 `scanner.connection_label` 单一来源；扫描字段与设备图标挂载复用
+  `_reading_fields` / `_attach_icon`；主程序不再访问页面/控制台私有成员。
+- 低电量阈值统一引用 `theme.BATTERY_WARN` / `theme.BATTERY_CRITICAL`；清理未使用的主题常量、
+  死代码与过时文案键；开发工具脚本的 GitHub API 与 UI 等待逻辑分别抽到 `tools/_gh.py`、`tools/_ui.py`。
+- 功能、界面布局、配置格式与历史数据格式均无变化，无需迁移。
+
 ## v1.6.0 · 2026-11-28 · 电量统计按设备归并，换连接方式不再分成两条曲线
 
 ### 变更

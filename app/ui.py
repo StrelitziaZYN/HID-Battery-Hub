@@ -10,11 +10,12 @@ from datetime import datetime
 from PySide6.QtCore import (QAbstractAnimation, QPoint, QPropertyAnimation,
                             QRect, Qt, QTimer, Signal)
 from PySide6.QtGui import QColor, QFont, QGuiApplication
-from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,
-                               QLabel, QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QGraphicsDropShadowEffect, QHBoxLayout,
+                               QVBoxLayout, QWidget)
 
 from . import branding, i18n, motion, theme, winapi
-from .widgets import DeviceRow, DragArea, IconButton, Surface
+from .widgets import (DeviceRow, DragArea, IconButton, Surface, clear_layout,
+                      make_scroll_area)
 
 
 class DevicesPage(QWidget):
@@ -45,9 +46,7 @@ class DevicesPage(QWidget):
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(2)
-        self.title = QLabel(branding.APP_NAME)
-        self.title.setFont(theme.ui_font(11, QFont.Weight.DemiBold))
-        self.title.setStyleSheet(f"color: {theme.C.TEXT.name()};")
+        self.title = theme.label(branding.APP_NAME, 11, weight=QFont.Weight.DemiBold)
         head.addWidget(self.title)
         head.addStretch(1)
 
@@ -63,44 +62,27 @@ class DevicesPage(QWidget):
         head.addWidget(self.btn_settings)
         head_col.addLayout(head)
 
-        self.subtitle = QLabel(i18n.T("尚未读取"))
-        self.subtitle.setFont(theme.ui_font(8))
-        self.subtitle.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
+        self.subtitle = theme.label(i18n.T("尚未读取"), 8, theme.C.TEXT_TERTIARY)
         head_col.addWidget(self.subtitle)
 
         root.addWidget(self.head)
         root.addSpacing(6)
 
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("QScrollArea{background:transparent;}"
-                                  "QScrollBar:vertical{width:6px;background:transparent;margin:2px 0;}"
-                                  "QScrollBar::handle:vertical{background:rgba(0,0,0,60);border-radius:3px;min-height:24px;}"
-                                  "QScrollBar::add-line, QScrollBar::sub-line{height:0;}"
-                                  "QScrollBar::add-page, QScrollBar::sub-page{background:transparent;}")
-        self.list_host = QWidget()
-        self.list_host.setStyleSheet("background: transparent;")
-        self.list_layout = QVBoxLayout(self.list_host)
-        self.list_layout.setContentsMargins(0, 0, 0, 0)
-        self.list_layout.setSpacing(0)
+        self.scroll, self.list_host, self.list_layout = make_scroll_area(
+            extra_qss="QScrollBar::add-page, QScrollBar::sub-page{background:transparent;}")
         self.list_layout.addStretch(1)
-        self.scroll.setWidget(self.list_host)
         root.addWidget(self.scroll, 1)
 
         self.empty = QWidget()
         empty_lay = QVBoxLayout(self.empty)
         empty_lay.setContentsMargins(0, 18, 0, 18)
         empty_lay.setSpacing(6)
-        self.empty_title = QLabel(i18n.T("未检测到 2.4G 设备"))
+        self.empty_title = theme.label(i18n.T("未检测到 2.4G 设备"), 10,
+                                       theme.C.TEXT_SECONDARY, weight=QFont.Weight.DemiBold)
         self.empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_title.setFont(theme.ui_font(10, QFont.Weight.DemiBold))
-        self.empty_title.setStyleSheet(f"color: {theme.C.TEXT_SECONDARY.name()};")
-        self.empty_hint = QLabel(i18n.T("请确认接收器已插入，或在设置里「接入新设备」"))
+        self.empty_hint = theme.label(i18n.T("请确认接收器已插入，或在设置里「接入新设备」"), 8,
+                                      theme.C.TEXT_TERTIARY)
         self.empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_hint.setFont(theme.ui_font(8))
-        self.empty_hint.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
         empty_lay.addWidget(self.empty_title)
         empty_lay.addWidget(self.empty_hint)
         self.empty.hide()
@@ -108,9 +90,7 @@ class DevicesPage(QWidget):
 
         foot = QHBoxLayout()
         foot.setContentsMargins(2, 6, 2, 0)
-        self.status = QLabel("—")
-        self.status.setFont(theme.ui_font(8))
-        self.status.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
+        self.status = theme.label("—", 8, theme.C.TEXT_TERTIARY)
         foot.addWidget(self.status)
         foot.addStretch(1)
         self.btn_more = IconButton(theme.ICON["more"], size=24, icon_size=8, tooltip=i18n.T("打开设置窗口"))
@@ -125,18 +105,16 @@ class DevicesPage(QWidget):
     def row_count(self) -> int:
         return len(self._rows)
 
+    def devices(self) -> list[dict]:
+        """当前设备列表（副本：调用方改动列表不会影响面板状态）。"""
+        return list(self._devices)
+
     def set_devices(self, devices: list[dict], error: str = ""):
         self._devices = devices
         self._last_update = datetime.now()
         self._notice = error or ""                 # 拿到新结果 = 这一轮是成功的，旧提示作废
 
-        while self.list_layout.count() > 1:
-            item = self.list_layout.takeAt(0)
-            w = item.widget()
-            if w:
-                w.hide()
-                w.setParent(None)
-                w.deleteLater()
+        clear_layout(self.list_layout, keep=1)
         self._rows = []
 
         stagger = self.isVisible() and motion.transitions_enabled()
@@ -211,11 +189,6 @@ class DevicesPage(QWidget):
             self.subtitle.setText(i18n.T("尚未读取"))
             self.status.setText(i18n.T("等待首次读取"))
 
-    def clear(self, text: str = "正在读取设备…"):
-        """兼容旧调用：等价于「开始读取」。"""
-        _ = text
-        self.set_reading(True)
-
 
 class Flyout(QWidget):
     """点击托盘后弹出的悬浮面板：失焦即收起。"""
@@ -269,8 +242,6 @@ class Flyout(QWidget):
         self.devices_page.history_requested.connect(lambda: self.history_requested.emit())
         self.devices_page.device_clicked.connect(lambda d: self.device_clicked.emit(d))
         self.devices_page.size_changed.connect(self._sync_content)
-
-        self.request_refresh = None  # 由主程序注入
 
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
@@ -456,8 +427,7 @@ class Flyout(QWidget):
             fade.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
             self._fade = fade
 
-        if callable(self.request_refresh):
-            self.request_refresh()
+        self.refresh_requested.emit()
 
         self._was_active = self.isActiveWindow()
         if QGuiApplication.platformName() != "offscreen":   # 离屏渲染时没有真正的焦点
@@ -508,8 +478,7 @@ class Flyout(QWidget):
         self.setWindowOpacity(1.0)
         self.show()
         self.raise_()
-        if callable(self.request_refresh):
-            self.request_refresh()
+        self.refresh_requested.emit()
 
     def end_preview(self):
         """退出预览：淡出收起（动效关闭时直接隐藏）。"""

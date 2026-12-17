@@ -15,34 +15,16 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import subprocess
 import sys
-import urllib.error
-import urllib.request
+from pathlib import Path
 
-API = "https://api.github.com"
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 
-
-def api(method: str, path: str, token: str, body: dict | None = None):
-    data = json.dumps(body).encode() if body else None
-    req = urllib.request.Request(API + path, data=data, method=method)
-    req.add_header("Authorization", f"Bearer {token}")
-    req.add_header("Accept", "application/vnd.github+json")
-    req.add_header("X-GitHub-Api-Version", "2022-11-28")
-    if data:
-        req.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return resp.status, json.loads(resp.read().decode() or "{}")
-    except urllib.error.HTTPError as e:
-        raw = e.read().decode(errors="ignore")
-        try:
-            return e.code, json.loads(raw)
-        except json.JSONDecodeError:
-            return e.code, {"message": raw[:300]}
+from tools._gh import api  # noqa: E402
 
 
 def git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -63,14 +45,14 @@ def main() -> int:
         print("ERROR: 没有 token。用 --token 或环境变量 GITHUB_TOKEN 传入。")
         return 2
 
-    code, me = api("GET", "/user", token)
+    code, me = api("GET", "/user", token, timeout=30)
     if code != 200:
         print(f"ERROR: token 无效（{code}）{me.get('message')}")
         return 3
     owner = args.owner or me["login"]
     print(f"[auth] {me['login']}  (scopes: 见 token 设置页)")
 
-    code, repo = api("GET", f"/repos/{args.owner}/{args.repo}", token)
+    code, repo = api("GET", f"/repos/{args.owner}/{args.repo}", token, timeout=30)
     if code == 200:
         print(f"[repo] 复用已有仓库 {repo['full_name']}（private={repo['private']}）")
     elif code == 404:
@@ -80,7 +62,7 @@ def main() -> int:
                            "电量历史与预测、接口协议插件、AI 接入包。",
             "private": args.private not in {"0", "false", "no"},
             "has_issues": True, "has_wiki": False, "auto_init": False,
-        })
+        }, timeout=30)
         if code != 201:
             print(f"ERROR: 建仓失败 {code} {repo.get('message')}")
             return 5

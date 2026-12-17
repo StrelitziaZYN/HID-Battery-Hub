@@ -93,10 +93,6 @@ def level() -> str:
     return str(_STATE["motion"])
 
 
-def hover_enabled() -> bool:
-    return bool(_STATE["hover"])
-
-
 def transitions_enabled() -> bool:
     """窗口/页面级过渡：既要开关打开，也要动效档位不是「关闭」。"""
     return bool(_STATE["transitions"]) and duration(1) > 0

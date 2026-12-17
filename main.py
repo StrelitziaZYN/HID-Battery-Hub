@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app import autostart, branding, history, i18n, theme, winapi    # noqa: E402
 from app.icons import app_icon, battery_pixmap                    # noqa: E402
-from app.profiles import load_config, save_config                 # noqa: E402
+from app.profiles import load_config, save_config_quiet         # noqa: E402
 from app.scanner import scan_devices                              # noqa: E402
 from app.ui import Flyout                                         # noqa: E402
 
@@ -100,10 +100,7 @@ class TrayApp(QObject):
 
         if not self.config.get("notified"):
             self.config["notified"] = True
-            try:
-                save_config(self.config)
-            except Exception:                      # noqa: BLE001
-                pass
+            save_config_quiet(self.config)
             QTimer.singleShot(1400, lambda: self.tray.showMessage(
                 branding.APP_NAME,
                 i18n.T("已驻留系统托盘，左键点击电池图标即可查看设备电量。"),
@@ -112,7 +109,6 @@ class TrayApp(QObject):
     def _make_flyout(self):
         """创建弹出面板并接好信号（首启与语言切换重建共用）。"""
         self.flyout = Flyout(self.config)
-        self.flyout.request_refresh = self.refresh
         self.flyout.refresh_requested.connect(self.refresh)
         self.flyout.settings_requested.connect(lambda: self.open_console("settings"))
         self.flyout.history_requested.connect(lambda: self.open_console("stats"))
@@ -176,7 +172,7 @@ class TrayApp(QObject):
             from app.console import ConsoleWindow
 
             self._console = ConsoleWindow(
-                self.config, lambda: list(self.flyout.devices_page._devices))
+                self.config, self.flyout.devices_page.devices)
             self._console.config_changed.connect(self._on_config_changed)
             self._console.icons_changed.connect(self.refresh)
             self._console.refresh_requested.connect(self.refresh)
@@ -203,14 +199,11 @@ class TrayApp(QObject):
 
     def _on_language_changed(self):
         """语言切换后整窗重建：托盘菜单 / 弹出面板 / 设置窗口全部换新文案。"""
-        try:
-            save_config(self.config)
-        except Exception:                          # noqa: BLE001
-            pass
-        devices = list(self.flyout.devices_page._devices)
+        save_config_quiet(self.config)
+        devices = self.flyout.devices_page.devices()
         console_state = None
         if self._console is not None:
-            console_state = (self._console.isVisible(), self._console._current,
+            console_state = (self._console.isVisible(), self._console.current_page(),
                              self._console.geometry())
             self._console.close()
             self._console.deleteLater()
@@ -232,7 +225,7 @@ class TrayApp(QObject):
         self._set_reading(self._reading)
 
     def _status_text(self) -> str:
-        devices = self.flyout.devices_page._devices
+        devices = self.flyout.devices_page.devices()
         return (i18n.TF("上次刷新 {} 台设备", len(devices)) if devices
                 else i18n.T("未检测到设备"))
 
@@ -257,19 +250,12 @@ class TrayApp(QObject):
 
     def _on_bundle_imported(self):
         if self._console is not None:
-            self._console._on_bundle_imported()
+            self._console.on_bundle_imported()
         else:
             self._on_config_changed()
 
-    def _reset_position(self):
-        self.flyout.reset_position()
-        self.flyout.popup()
-
     def _save_position(self):
-        try:
-            save_config(self.config)
-        except Exception:                          # noqa: BLE001
-            pass
+        save_config_quiet(self.config)
 
     def _prune_history(self):
         try:

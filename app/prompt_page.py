@@ -9,53 +9,33 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QTextCursor
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QGraphicsDropShadowEffect,
-                               QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QVBoxLayout,
-                               QWidget)
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QFont, QGuiApplication, QTextCursor
+from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLineEdit, QPlainTextEdit,
+                               QVBoxLayout, QWidget)
 
 from . import i18n, plugin_store, prompt_builder, scanner, theme
-from .widgets import ElidedLabel, FlatButton, IconButton, Surface
+from .widgets import ElidedLabel, FlatButton, IconButton, SurfaceDialog, make_combo
 
 
-class PromptDialog(QDialog):
+class PromptDialog(SurfaceDialog):
     """设备接入提示词对话框。device 为空时只展示检测结果。"""
 
     bundle_imported = Signal()
 
     def __init__(self, config: Dict[str, Any], device: Optional[Dict[str, Any]] = None,
                  parent: Optional[QWidget] = None):
-        super().__init__(parent)
+        super().__init__(parent, width=660, outer=16, padding=(18, 14, 18, 14),
+                         spacing=6, shadow=(40, 12))
         self.config = config
         self._devices: List[Dict[str, Any]] = []
         self._device: Dict[str, Any] = {}
-
-        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setModal(True)
-        self.setFixedWidth(660)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 16, 16, 16)
-        surf = Surface(radius=12)
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(40)
-        shadow.setOffset(0, 12)
-        shadow.setColor(QColor(0, 0, 0, 70))
-        surf.setGraphicsEffect(shadow)
-        outer.addWidget(surf)
-
-        lay = QVBoxLayout(surf)
-        lay.setContentsMargins(18, 14, 18, 14)
-        lay.setSpacing(6)
+        lay = self.body
 
         # 标题
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
-        title = QLabel(i18n.T("接入新设备"))
-        title.setFont(theme.ui_font(12, QFont.Weight.DemiBold))
-        title.setStyleSheet(f"color: {theme.C.TEXT.name()};")
+        title = theme.label(i18n.T("接入新设备"), 12, weight=QFont.Weight.DemiBold)
         head.addWidget(title)
         head.addStretch(1)
         close = IconButton(theme.ICON["close"], size=26, icon_size=8, tooltip=i18n.T("关闭"))
@@ -63,24 +43,20 @@ class PromptDialog(QDialog):
         head.addWidget(close)
         lay.addLayout(head)
 
-        subtitle = QLabel(i18n.T("① 检测已连接设备　② 生成提示词交给 AI　③ 导入 AI 返回的接入包"))
-        subtitle.setFont(theme.ui_font(8))
-        subtitle.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
+        subtitle = theme.label(i18n.T("① 检测已连接设备　② 生成提示词交给 AI　③ 导入 AI 返回的接入包"),
+                               8, theme.C.TEXT_TERTIARY)
         lay.addWidget(subtitle)
         lay.addSpacing(2)
 
         # ① 检测
-        self.step1 = QLabel(i18n.T("① 已连接的 HID 设备"))
-        self.step1.setFont(theme.ui_font(8, QFont.Weight.DemiBold))
-        self.step1.setStyleSheet(f"color: {theme.C.TEXT_SECONDARY.name()};")
+        self.step1 = theme.label(i18n.T("① 已连接的 HID 设备"), 8, theme.C.TEXT_SECONDARY,
+                                 weight=QFont.Weight.DemiBold)
         lay.addWidget(self.step1)
 
         pick = QHBoxLayout()
         pick.setContentsMargins(0, 0, 0, 0)
         pick.setSpacing(6)
-        self.combo = QComboBox()
-        self.combo.setStyleSheet(theme.INPUT_QSS)
-        self.combo.setFont(theme.ui_font(9))
+        self.combo = make_combo()
         self.combo.setMinimumWidth(380)
         self.combo.currentIndexChanged.connect(lambda *_: self._on_pick())
         pick.addWidget(self.combo, 1)
@@ -93,9 +69,7 @@ class PromptDialog(QDialog):
         model_row = QHBoxLayout()
         model_row.setContentsMargins(0, 2, 0, 0)
         model_row.setSpacing(6)
-        label = QLabel(i18n.T("设备型号"))
-        label.setFont(theme.ui_font(8))
-        label.setStyleSheet(f"color: {theme.C.TEXT_SECONDARY.name()};")
+        label = theme.label(i18n.T("设备型号"), 8, theme.C.TEXT_SECONDARY)
         model_row.addWidget(label)
         self.model_edit = QLineEdit()
         self.model_edit.setFont(theme.ui_font(9))
@@ -116,14 +90,11 @@ class PromptDialog(QDialog):
         # ② 提示词
         step2_head = QHBoxLayout()
         step2_head.setContentsMargins(0, 0, 0, 0)
-        step2 = QLabel(i18n.T("② 接入提示词"))
-        step2.setFont(theme.ui_font(8, QFont.Weight.DemiBold))
-        step2.setStyleSheet(f"color: {theme.C.TEXT_SECONDARY.name()};")
+        step2 = theme.label(i18n.T("② 接入提示词"), 8, theme.C.TEXT_SECONDARY,
+                            weight=QFont.Weight.DemiBold)
         step2_head.addWidget(step2)
         step2_head.addStretch(1)
-        self.counter = QLabel("")
-        self.counter.setFont(theme.ui_font(7))
-        self.counter.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
+        self.counter = theme.label("", 7, theme.C.TEXT_TERTIARY)
         step2_head.addWidget(self.counter)
         lay.addLayout(step2_head)
 
@@ -136,19 +107,17 @@ class PromptDialog(QDialog):
         self.text.setStyleSheet(theme.INPUT_QSS + "QPlainTextEdit{padding:6px 8px;}")
         lay.addWidget(self.text)
 
-        tip = QLabel(i18n.T("提示词只包含本机实测信息，并要求 AI 返回一个 JSON 接入包；"
-                     "拿到后点「导入接入包」选中它，插件与接口配置会自动装好。"))
+        tip = theme.label(
+            i18n.T("提示词只包含本机实测信息，并要求 AI 返回一个 JSON 接入包；"
+                   "拿到后点「导入接入包」选中它，插件与接口配置会自动装好。"),
+            7, theme.C.TEXT_TERTIARY, extra="padding: 2px;")
         tip.setWordWrap(True)
-        tip.setFont(theme.ui_font(7))
-        tip.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()}; padding: 2px;")
         lay.addWidget(tip)
 
         # 底部
         actions = QHBoxLayout()
         actions.setContentsMargins(0, 4, 0, 0)
-        self.hint = QLabel("")
-        self.hint.setFont(theme.ui_font(8))
-        self.hint.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
+        self.hint = theme.label("", 8, theme.C.TEXT_TERTIARY)
         actions.addWidget(self.hint)
         actions.addStretch(1)
         self.btn_import = FlatButton(i18n.T("导入接入包"), glyph=theme.ICON["upload"])
@@ -282,6 +251,3 @@ class PromptDialog(QDialog):
         self.bundle_imported.emit()
         self.detect(preselect_uid=self._device.get("uid"))
         return True
-
-    def selected_device(self) -> Dict[str, Any]:
-        return self._device

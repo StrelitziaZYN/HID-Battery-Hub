@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from . import branding, i18n
+from .scanner import connection_label
 
 _PLUGIN_SKELETON = '''@register
 class VendorProtocol(Protocol):
@@ -27,8 +28,7 @@ def conn_text(device: Dict[str, Any]) -> str:
     supported = bool(device.get("supported", True))
     conn = device.get("connection")
     if supported and conn is not None:
-        label = {1: i18n.T("有线 USB"), 2: i18n.T("2.4G 无线"),
-                 3: i18n.T("蓝牙")}.get(conn, i18n.TF("未知（{}）", conn))
+        label = connection_label(conn)
         bits = [label]
         if device.get("percent") is not None:
             bits.append(i18n.TF("电量 {}%", device['percent']))

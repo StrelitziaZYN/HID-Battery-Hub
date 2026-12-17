@@ -2,40 +2,32 @@
 from __future__ import annotations
 
 from PySide6.QtGui import QColor, QFont, QFontDatabase
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtWidgets import QLabel
+
+#: 低电量阈值（%）：≤ 黄（提醒）、≤ 红（告警）；充电中不告警由各调用方判断
+BATTERY_WARN = 30
+BATTERY_CRITICAL = 15
 
 
 class C:
     # 底色（半透明，叠在窗口模糊层上）
     WINDOW = QColor(249, 249, 249, 246)
-    SURFACE = QColor(255, 255, 255, 235)
     SURFACE_HOVER = QColor(0, 0, 0, 8)
-    SURFACE_PRESSED = QColor(0, 0, 0, 14)
     STROKE = QColor(0, 0, 0, 20)
-    STROKE_STRONG = QColor(0, 0, 0, 38)
 
     TEXT = QColor(26, 26, 26)
     TEXT_SECONDARY = QColor(96, 96, 96)
     TEXT_TERTIARY = QColor(138, 138, 138)
 
     ACCENT = QColor(0, 103, 192)
-    ACCENT_SOFT = QColor(0, 103, 192, 26)
     DANGER = QColor(196, 43, 28)
     WARN = QColor(157, 93, 0)
     OK = QColor(15, 123, 15)
 
     TRACK = QColor(0, 0, 0, 26)
 
-    # 卡片 / 分组（Fluent 2 的「层」：窗口灰 → 卡片白 → 分组更浅）
+    # 卡片（Fluent 2 的「层」：窗口灰 → 卡片白）
     CARD = QColor(255, 255, 255, 242)
-    CARD_STROKE = QColor(0, 0, 0, 16)
-    CARD_SHADOW = QColor(0, 0, 0, 34)
-    GROUP = QColor(0, 0, 0, 5)
-    GROUP_STROKE = QColor(0, 0, 0, 10)
-    ROW_HOVER = QColor(0, 0, 0, 5)
-
-    RADIUS = 8
-    RADIUS_SMALL = 6
 
     # 模块标识色：只用在图标瓦片 / 强调条上，正文仍走中性色，避免花
     MODULE = {
@@ -48,7 +40,6 @@ class C:
 
 
 _UI_FAMILIES = ["Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei"]
-_DISPLAY_FAMILIES = ["Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI"]
 
 
 def ui_font(size: int = 10, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
@@ -59,12 +50,14 @@ def ui_font(size: int = 10, weight: QFont.Weight = QFont.Weight.Normal) -> QFont
     return f
 
 
-def display_font(size: int = 20, weight: QFont.Weight = QFont.Weight.DemiBold) -> QFont:
-    f = QFont()
-    f.setFamilies(_DISPLAY_FAMILIES)
-    f.setPointSize(size)
-    f.setWeight(weight)
-    return f
+def label(text: str = "", size: int = 9, color: QColor | None = None,
+          weight: QFont.Weight = QFont.Weight.Normal, extra: str = "") -> QLabel:
+    """统一样式的标签：字号/字重 + 前景色；`extra` 追加 padding 等 QSS。"""
+    lb = QLabel(text)
+    lb.setFont(ui_font(size, weight))
+    fg = color if color is not None else C.TEXT
+    lb.setStyleSheet(f"color: {fg.name()};" + (f" {extra}" if extra else ""))
+    return lb
 
 
 _ICON_FONT: str | None = None
@@ -83,15 +76,6 @@ def icon_font(size: int = 10) -> QFont:
     f = QFont(_ICON_FONT or "Segoe UI")
     f.setPointSize(size)
     return f
-
-
-def icon_label(glyph: str, size: int = 10, color: QColor | None = None) -> QLabel:
-    lb = QLabel(glyph)
-    lb.setFont(icon_font(size))
-    lb.setStyleSheet(f"color: {color.name() if color else C.TEXT.name()}; background: transparent;")
-    from PySide6.QtCore import Qt as _Qt
-    lb.setAttribute(_Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-    return lb
 
 
 # Fluent 图标码位
@@ -191,9 +175,13 @@ def panel_fill(material: str, opacity: int = 100) -> QColor:
     return tint(C.WINDOW, alpha)
 
 
-def apply_shadow_color(widget: QWidget, color: QColor) -> None:
-    widget.setStyleSheet(widget.styleSheet() + f"color: {color.name()};")
-
+# 透明滚动区（设置页、统计页、电量面板共用）：细滚动条 + 无边框
+SCROLL_QSS = (
+    "QScrollArea{background:transparent;}"
+    "QScrollBar:vertical{width:6px;background:transparent;margin:2px 0;}"
+    "QScrollBar::handle:vertical{background:rgba(0,0,0,60);border-radius:3px;min-height:24px;}"
+    "QScrollBar::add-line, QScrollBar::sub-line{height:0;}"
+)
 
 # 通用输入控件样式（设置页、对话框共用）
 INPUT_QSS = """

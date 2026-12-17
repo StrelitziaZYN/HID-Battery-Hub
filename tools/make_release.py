@@ -17,7 +17,6 @@
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
 import sys
@@ -29,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.branding import APP_NAME, EXE_STEM, VERSION  # noqa: E402
+from tools._gh import sha256  # noqa: E402
 
 RELEASE_ROOT = ROOT / "release"
 
@@ -60,11 +60,7 @@ def _copy_tree(src: Path, dst: Path) -> list[Path]:
 
 
 def _sha256(path: Path, limit: int = 12) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()[:limit]
+    return sha256(path)[:limit]
 
 
 def human(n: int) -> str:

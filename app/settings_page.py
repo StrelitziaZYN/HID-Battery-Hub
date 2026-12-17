@@ -14,20 +14,20 @@ from typing import Any, Callable, Dict, List, Optional
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIntValidator, QPainter, QPixmap
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFrame,
-                               QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit,
-                               QPlainTextEdit, QScrollArea, QSizePolicy, QVBoxLayout,
+                               QHBoxLayout, QLabel, QLineEdit,
+                               QPlainTextEdit, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from . import autostart, backdrop, i18n, icon_store, motion, plugin_store, theme
 from .paths import (CONFIG_DIR, DATA_DIR, DATA_DIR_NOTE, EXE_DIR, IS_FROZEN,
                     PLUGIN_DIR, USING_EXE_DIR)
 from .probe_page import ProbePanel
-from .profiles import default_config, new_profile, save_config
+from .profiles import default_config, new_profile, save_config, save_config_quiet
 from .protocols import all_protocols, get_protocol
 from .widgets import (Badge, Banner, ElidedLabel, FlatButton, FluentSlider,
-                      IconButton, IconTile, ListRow, Segmented, Surface, ToggleSwitch)
-
-INPUT_QSS = theme.INPUT_QSS
+                      IconButton, IconTile, ListRow, PageHeader, Segmented, Surface,
+                      SurfaceDialog, ToggleSwitch, clear_layout, make_combo,
+                      make_scroll_area)
 
 
 class SectionLabel(QLabel):
@@ -67,16 +67,13 @@ class SectionCard(QWidget):
         col = QVBoxLayout()
         col.setContentsMargins(0, 1, 0, 0)
         col.setSpacing(2)
-        name = QLabel(title)
-        name.setFont(theme.ui_font(11, QFont.Weight.DemiBold))
-        name.setStyleSheet(f"color: {theme.C.TEXT.name()}; background: transparent;")
+        name = theme.label(title, 11, weight=QFont.Weight.DemiBold,
+                           extra="background: transparent;")
         name.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         col.addWidget(name)
         if subtitle:
-            tip = QLabel(subtitle)
-            tip.setFont(theme.ui_font(7))
+            tip = theme.label(subtitle, 7, theme.C.TEXT_TERTIARY, extra="background: transparent;")
             tip.setWordWrap(True)
-            tip.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()}; background: transparent;")
             tip.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             col.addWidget(tip)
         head.addLayout(col, 1)
@@ -255,52 +252,14 @@ class SettingsPageBase(QWidget):
                                 0 if embedded else 16, 0 if embedded else 12)
         root.setSpacing(0)
 
-        head = QHBoxLayout()
-        head.setContentsMargins(0, 0, 0, 0)
-        head.setSpacing(6)
-        self.btn_back = IconButton(theme.ICON["back"], size=28, icon_size=9,
-                                   tooltip=i18n.T("返回"))
-        self.btn_back.clicked.connect(lambda *_: self.back_requested.emit())
-        head.addWidget(self.btn_back, 0, Qt.AlignmentFlag.AlignTop)
-        if embedded:
-            self.btn_back.hide()
-
-        title_col = QVBoxLayout()
-        title_col.setContentsMargins(0, 0, 0, 0)
-        title_col.setSpacing(2)
-        lb = QLabel(title)
-        lb.setFont(theme.ui_font(13, QFont.Weight.DemiBold))
-        lb.setStyleSheet(f"color: {theme.C.TEXT.name()}; background: transparent;")
-        title_col.addWidget(lb)
-        if subtitle:
-            sb = QLabel(subtitle)
-            sb.setFont(theme.ui_font(7))
-            sb.setWordWrap(True)
-            sb.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()}; background: transparent;")
-            title_col.addWidget(sb)
-        head.addLayout(title_col, 1)
-
-        self.head_right = QHBoxLayout()
-        self.head_right.setContentsMargins(0, 4, 0, 0)
-        self.head_right.setSpacing(8)
-        head.addLayout(self.head_right, 0)
-        root.addLayout(head)
+        self.header = PageHeader(title, subtitle, embedded)
+        self.header.back_requested.connect(lambda: self.back_requested.emit())
+        self.btn_back = self.header.btn_back
+        self.head_right = self.header.right
+        root.addWidget(self.header)
         root.addSpacing(14)
 
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("QScrollArea{background:transparent;}"
-                                  "QScrollBar:vertical{width:6px;background:transparent;margin:2px 0;}"
-                                  "QScrollBar::handle:vertical{background:rgba(0,0,0,60);border-radius:3px;min-height:24px;}"
-                                  "QScrollBar::add-line, QScrollBar::sub-line{height:0;}")
-        self.host = QWidget()
-        self.host.setStyleSheet("background: transparent;")
-        self.body = QVBoxLayout(self.host)
-        self.body.setContentsMargins(0, 0, 10, 8)
-        self.body.setSpacing(14)
-        self.scroll.setWidget(self.host)
+        self.scroll, self.host, self.body = make_scroll_area((0, 0, 10, 8), 14)
         root.addWidget(self.scroll, 1)
 
     # ------------------------------------------------------------------ #
@@ -322,17 +281,13 @@ class SettingsPageBase(QWidget):
         col.setSpacing(2)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        lb = QLabel(label)
-        lb.setFont(theme.ui_font(9))
-        lb.setStyleSheet(f"color: {theme.C.TEXT_SECONDARY.name()};")
+        lb = theme.label(label, 9, theme.C.TEXT_SECONDARY)
         row.addWidget(lb)
         row.addStretch(1)
         row.addWidget(widget)
         col.addLayout(row)
         if hint:
-            tip = QLabel(hint)
-            tip.setFont(theme.ui_font(7))
-            tip.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
+            tip = theme.label(hint, 7, theme.C.TEXT_TERTIARY)
             tip.setAlignment(Qt.AlignmentFlag.AlignRight)
             tip.setWordWrap(True)                  # 长说明必须换行，否则会把整页顶宽
             tip.setMinimumWidth(0)
@@ -344,15 +299,6 @@ class SettingsPageBase(QWidget):
         line.setFixedHeight(1)
         line.setStyleSheet("background: rgba(0,0,0,22); border: none;")
         return line
-
-    def preferred_height(self) -> int:
-        """页面内容高度（不含面板外框留白，由 Flyout._fit 叠加）。"""
-        if self.host.layout() is not None:
-            self.host.layout().activate()
-        hint = self.host.sizeHint().height()
-        if hint <= 0:
-            return 640
-        return hint + 12 + 28 + 6 + 12
 
 
 class GeneralSettingsPage(SettingsPageBase):
@@ -397,13 +343,11 @@ class GeneralSettingsPage(SettingsPageBase):
                                         Qt.AlignmentFlag.AlignVCenter)
         self.opacity_value.setFont(theme.ui_font(9))
         self.opacity_value.setFixedWidth(46)
-        self.opacity_value.setStyleSheet(INPUT_QSS + "QLineEdit{padding:3px 6px;}")
+        self.opacity_value.setStyleSheet(theme.INPUT_QSS + "QLineEdit{padding:3px 6px;}")
         self.opacity_value.editingFinished.connect(self._on_opacity_typed)
         self.opacity_slider.valueChanged.connect(self._on_opacity)
 
-        pct = QLabel("%")
-        pct.setFont(theme.ui_font(9))
-        pct.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
+        pct = theme.label("%", 9, theme.C.TEXT_TERTIARY)
 
         # 预览：不再在设置页里画一块仿制面板，直接弹出真实电量面板——
         # 看到的就是托盘里那一块，拖动滑块时同步变通透，不存在「预览和实际不一样」。
@@ -456,11 +400,9 @@ class GeneralSettingsPage(SettingsPageBase):
             i18n.T("窗口与页面过渡"), self.transition_switch,
             i18n.T("弹出面板淡入淡出，切换标签页时淡入")))
 
-        self.material_note = QLabel("")
+        self.material_note = theme.label("", 7, theme.C.TEXT_TERTIARY,
+                                         extra="padding: 2px 2px 0 2px;")
         self.material_note.setWordWrap(True)
-        self.material_note.setFont(theme.ui_font(7))
-        self.material_note.setStyleSheet(
-            f"color: {theme.C.TEXT_TERTIARY.name()}; padding: 2px 2px 0 2px;")
         look.body.addWidget(self.material_note)
         self.body.addWidget(look)
 
@@ -468,9 +410,7 @@ class GeneralSettingsPage(SettingsPageBase):
                            i18n.T("设备清单的刷新节奏与开机行为"), tone="slate")
 
         # 语言：中文原文作键的轻量 i18n，切换后由主程序整窗重建
-        self.combo_lang = QComboBox()
-        self.combo_lang.setStyleSheet(INPUT_QSS)
-        self.combo_lang.setFont(theme.ui_font(9))
+        self.combo_lang = make_combo()
         self.combo_lang.setFixedWidth(104)
         for code, name in i18n.LANGUAGES:
             self.combo_lang.addItem(name, code)
@@ -478,9 +418,7 @@ class GeneralSettingsPage(SettingsPageBase):
         card.body.addLayout(self._row("语言 / Language", self.combo_lang,
                                       i18n.T("切换后立即生效")))
 
-        self.interval = QComboBox()
-        self.interval.setStyleSheet(INPUT_QSS)
-        self.interval.setFont(theme.ui_font(9))
+        self.interval = make_combo()
         self.interval.setFixedWidth(104)
         for label, sec in (("30 秒", 30), ("1 分钟", 60), ("2 分钟", 120), ("5 分钟", 300)):
             self.interval.addItem(i18n.T(label), sec)
@@ -574,10 +512,7 @@ class GeneralSettingsPage(SettingsPageBase):
         if ui.get("panel_opacity") == value:
             return
         ui["panel_opacity"] = value
-        try:
-            save_config(self.config)
-        except Exception:                          # noqa: BLE001
-            pass
+        save_config_quiet(self.config)
 
     # ------------------------------------------------------------------ #
     #: 预览（弹出真实电量面板）
@@ -621,10 +556,7 @@ class GeneralSettingsPage(SettingsPageBase):
         # 滑块可能刚被拖到新值但还没落盘，configure 会按配置整体覆盖，先接住它
         ui["panel_opacity"] = motion.panel_opacity()
         motion.configure(ui)
-        try:
-            save_config(self.config)
-        except Exception:                          # noqa: BLE001
-            pass
+        save_config_quiet(self.config)
         self._sync_look()
         self.appearance_changed.emit()
 
@@ -666,10 +598,7 @@ class GeneralSettingsPage(SettingsPageBase):
             return
         self.config["language"] = code
         i18n.set_language(code)
-        try:
-            save_config(self.config)
-        except Exception:                          # noqa: BLE001
-            pass
+        save_config_quiet(self.config)
         self.language_changed.emit()
 
 
@@ -704,12 +633,10 @@ class InterfaceSettingsPage(SettingsPageBase):
         self.profile_box.setSpacing(4)
         iface.body.addLayout(self.profile_box)
 
-        self.profile_empty = QLabel(
-            i18n.T("还没有接口配置：点下面的「新增接口」，或到「设备接入」导入一个接入包"))
+        self.profile_empty = theme.label(
+            i18n.T("还没有接口配置：点下面的「新增接口」，或到「设备接入」导入一个接入包"),
+            7, theme.C.TEXT_TERTIARY, extra="padding: 12px 2px;")
         self.profile_empty.setWordWrap(True)
-        self.profile_empty.setFont(theme.ui_font(7))
-        self.profile_empty.setStyleSheet(
-            f"color: {theme.C.TEXT_TERTIARY.name()}; padding: 12px 2px;")
         self.profile_empty.hide()
         iface.body.addWidget(self.profile_empty)
 
@@ -723,9 +650,8 @@ class InterfaceSettingsPage(SettingsPageBase):
         self.btn_add.clicked.connect(lambda *_: self._add_profile())
         add_row.addWidget(self.btn_add, 0, Qt.AlignmentFlag.AlignVCenter)
         add_row.addStretch(1)
-        add_hint = QLabel(i18n.T("关掉开关的接口不参与读取，配置仍会保留"))
-        add_hint.setFont(theme.ui_font(7))
-        add_hint.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
+        add_hint = theme.label(i18n.T("关掉开关的接口不参与读取，配置仍会保留"), 7,
+                               theme.C.TEXT_TERTIARY)
         add_row.addWidget(add_hint, 0, Qt.AlignmentFlag.AlignVCenter)
         iface.body.addLayout(add_row)
 
@@ -758,6 +684,7 @@ class InterfaceSettingsPage(SettingsPageBase):
         self.import_banner = Banner(tone="ok")
         self.import_hint = self.import_banner.label
         self.import_banner.hide()
+        self._plugin_error_shown = False
         acc.body.addWidget(self.import_banner)
 
         # ---------------- 模块三：设备图标 ---------------- #
@@ -771,10 +698,9 @@ class InterfaceSettingsPage(SettingsPageBase):
         self.icon_box.setSpacing(4)
         icons.body.addLayout(self.icon_box)
 
-        self.icon_hint = QLabel("")
+        self.icon_hint = theme.label("", 7, theme.C.TEXT_TERTIARY,
+                                     extra="padding: 2px 2px 0 2px;")
         self.icon_hint.setWordWrap(True)
-        self.icon_hint.setFont(theme.ui_font(7))
-        self.icon_hint.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()}; padding: 2px 2px 0 2px;")
         icons.body.addWidget(self.icon_hint)
 
         # ---------------- 模块四：接口调试 ---------------- #
@@ -805,11 +731,10 @@ class InterfaceSettingsPage(SettingsPageBase):
         tools.addStretch(1)
         flay.addLayout(tools)
 
-        self.data_hint = QLabel(self._data_hint_text())
+        self.data_hint = theme.label(self._data_hint_text(), 7, theme.C.TEXT_TERTIARY,
+                                     extra="padding: 0 2px;")
         self.data_hint.setWordWrap(True)
-        self.data_hint.setFont(theme.ui_font(7))
         self.data_hint.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.data_hint.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()}; padding: 0 2px;")
         flay.addWidget(self.data_hint)
 
         for card in (iface, acc, icons, dbg):
@@ -839,23 +764,15 @@ class InterfaceSettingsPage(SettingsPageBase):
             num.setFont(theme.ui_font(7, QFont.Weight.DemiBold))
             num.setStyleSheet(num_qss)
             row.addWidget(num, 0, Qt.AlignmentFlag.AlignTop)
-            txt = QLabel(f"<b>{title}</b>&nbsp;&nbsp;{detail}")
-            txt.setFont(theme.ui_font(7))
+            txt = theme.label(f"<b>{title}</b>&nbsp;&nbsp;{detail}", 7, theme.C.TEXT_SECONDARY)
             txt.setWordWrap(True)
-            txt.setStyleSheet(f"color: {theme.C.TEXT_SECONDARY.name()};")
             row.addWidget(txt, 1)
             lay.addLayout(row)
         return panel
 
     # ------------------------------------------------------------------ #
     def _reload(self):
-        while self.profile_box.count():
-            item = self.profile_box.takeAt(0)
-            w = item.widget()
-            if w:
-                w.hide()
-                w.setParent(None)
-                w.deleteLater()
+        clear_layout(self.profile_box)
 
         for prof in self.config.get("profiles", []):
             row = ProfileRow(prof)
@@ -883,20 +800,16 @@ class InterfaceSettingsPage(SettingsPageBase):
         """用户插件目录里加载失败的插件，直接在设置页提示出来。"""
         errors = plugin_store.errors()
         if not errors:
-            if self.import_hint.text().startswith("以下插件加载失败"):
+            if self._plugin_error_shown:
                 self.import_banner.clear()
+                self._plugin_error_shown = False
             return
         self._set_import_hint(i18n.TF("以下插件加载失败（可修正后重启）：{}",
                                       "；".join(errors[:3])), error=True)
+        self._plugin_error_shown = True
 
     def _reload_icons(self):
-        while self.icon_box.count():
-            item = self.icon_box.takeAt(0)
-            w = item.widget()
-            if w:
-                w.hide()
-                w.setParent(None)
-                w.deleteLater()
+        clear_layout(self.icon_box)
 
         devices = list(self._devices_provider() or [])
         self._icon_count = len(devices)
@@ -907,10 +820,9 @@ class InterfaceSettingsPage(SettingsPageBase):
                 row.clear_requested.connect(self._clear_icon)
                 self.icon_box.addWidget(row)
         else:
-            empty = QLabel(i18n.T("暂无可设置图标的设备：先让主面板检测到设备再回到这里"))
+            empty = theme.label(i18n.T("暂无可设置图标的设备：先让主面板检测到设备再回到这里"),
+                                7, theme.C.TEXT_TERTIARY, extra="padding: 8px 2px;")
             empty.setWordWrap(True)
-            empty.setFont(theme.ui_font(7))
-            empty.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()}; padding: 8px 2px;")
             self.icon_box.addWidget(empty)
 
         count = icon_store.count()
@@ -986,6 +898,7 @@ class InterfaceSettingsPage(SettingsPageBase):
 
     # ------------------------------------------------------------------ #
     def _set_import_hint(self, text: str, error: bool = False):
+        self._plugin_error_shown = False           # 新文案覆盖后，不再把 banner 当作插件报错
         self.import_banner.set_message(text, "danger" if error else "ok")
 
     def _pick_bundle(self):
@@ -1034,39 +947,17 @@ class InterfaceSettingsPage(SettingsPageBase):
         os.startfile(DATA_DIR)                     # noqa: S606  (Windows 专用)
 
 
-class ProtocolPicker(QDialog):
+class ProtocolPicker(SurfaceDialog):
     """新增接口时先选一个协议插件。"""
 
     def __init__(self, protos, preselect: str = "", parent=None):
-        super().__init__(parent)
+        super().__init__(parent, width=420, outer=16, padding=(18, 14, 18, 14),
+                         spacing=8, shadow=(36, 10), title=i18n.T("选择协议插件"),
+                         title_size=11)
         self._protos = protos
-        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setModal(True)
-        self.setFixedWidth(420)
+        lay = self.body
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 16, 16, 16)
-        surf = Surface(radius=12)
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(36)
-        shadow.setOffset(0, 10)
-        shadow.setColor(QColor(0, 0, 0, 70))
-        surf.setGraphicsEffect(shadow)
-        outer.addWidget(surf)
-
-        lay = QVBoxLayout(surf)
-        lay.setContentsMargins(18, 14, 18, 14)
-        lay.setSpacing(8)
-
-        title = QLabel(i18n.T("选择协议插件"))
-        title.setFont(theme.ui_font(11, QFont.Weight.DemiBold))
-        title.setStyleSheet(f"color: {theme.C.TEXT.name()};")
-        lay.addWidget(title)
-
-        self.combo = QComboBox()
-        self.combo.setStyleSheet(INPUT_QSS)
-        self.combo.setFont(theme.ui_font(9))
+        self.combo = make_combo()
         for proto in protos:
             self.combo.addItem(f"{i18n.T(proto.label)} · {proto.id}", proto.id)
         if preselect:
@@ -1075,22 +966,12 @@ class ProtocolPicker(QDialog):
                 self.combo.setCurrentIndex(idx)
         lay.addWidget(self.combo)
 
-        self.desc = QLabel(i18n.T(protos[0].description))
+        self.desc = theme.label(i18n.T(protos[0].description), 8, theme.C.TEXT_TERTIARY)
         self.desc.setWordWrap(True)
-        self.desc.setFont(theme.ui_font(8))
-        self.desc.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
         lay.addWidget(self.desc)
         self.combo.currentIndexChanged.connect(self._on_change)
 
-        actions = QHBoxLayout()
-        actions.addStretch(1)
-        cancel = FlatButton(i18n.T("取消"))
-        cancel.clicked.connect(lambda *_: self.reject())
-        ok = FlatButton(i18n.T("下一步"), primary=True)
-        ok.clicked.connect(lambda *_: self.accept())
-        actions.addWidget(cancel)
-        actions.addWidget(ok)
-        lay.addLayout(actions)
+        self.add_actions(i18n.T("下一步"), self.accept, i18n.T("取消"))
 
     def _on_change(self, index: int):
         if 0 <= index < len(self._protos):
@@ -1100,7 +981,7 @@ class ProtocolPicker(QDialog):
         return get_protocol(self.combo.currentData())
 
 
-class ProfileDialog(QDialog):
+class ProfileDialog(SurfaceDialog):
     """接口编辑对话框：字段由协议插件声明，自动生成。"""
 
     BASE_FIELDS = [
@@ -1111,32 +992,12 @@ class ProfileDialog(QDialog):
     ]
 
     def __init__(self, profile: dict, parent=None):
-        super().__init__(parent)
+        super().__init__(parent, width=520, outer=18, padding=(20, 16, 20, 16),
+                         spacing=8, shadow=(40, 12), title=i18n.T("接口参数"),
+                         title_size=12)
         self.profile = copy.deepcopy(profile)
         self._editors: dict[str, QWidget] = {}
-
-        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setModal(True)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(18, 18, 18, 18)
-        surf = Surface(radius=12)
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(40)
-        shadow.setOffset(0, 12)
-        shadow.setColor(QColor(0, 0, 0, 70))
-        surf.setGraphicsEffect(shadow)
-        outer.addWidget(surf)
-
-        lay = QVBoxLayout(surf)
-        lay.setContentsMargins(20, 16, 20, 16)
-        lay.setSpacing(8)
-
-        title = QLabel(i18n.T("接口参数"))
-        title.setFont(theme.ui_font(12, QFont.Weight.DemiBold))
-        title.setStyleSheet(f"color: {theme.C.TEXT.name()};")
-        lay.addWidget(title)
+        lay = self.body
 
         form = QVBoxLayout()
         form.setSpacing(6)
@@ -1152,7 +1013,7 @@ class ProfileDialog(QDialog):
         self._build_params()
 
         self.json_box = QPlainTextEdit()
-        self.json_box.setStyleSheet(INPUT_QSS)
+        self.json_box.setStyleSheet(theme.INPUT_QSS)
         self.json_box.setFont(theme.ui_font(8))
         self.json_box.setFixedHeight(150)
         self.json_box.setPlainText(json.dumps(self.profile, ensure_ascii=False, indent=2))
@@ -1163,48 +1024,32 @@ class ProfileDialog(QDialog):
         self.btn_json.clicked.connect(lambda *_: self._toggle_json())
         lay.addWidget(self.btn_json, 0, Qt.AlignmentFlag.AlignLeft)
 
-        actions = QHBoxLayout()
-        actions.addStretch(1)
-        cancel = FlatButton(i18n.T("取消"))
-        cancel.clicked.connect(lambda *_: self.reject())
-        ok = FlatButton(i18n.T("保存"), primary=True)
-        ok.clicked.connect(lambda *_: self._accept())
-        actions.addWidget(cancel)
-        actions.addWidget(ok)
-        lay.addLayout(actions)
-
-        self.setFixedWidth(520)
+        self.add_actions(i18n.T("保存"), self._accept, i18n.T("取消"))
 
     # ------------------------------------------------------------------ #
     def _make_row(self, key: str, label: str, kind: str):
         row = QHBoxLayout()
         row.setSpacing(10)
-        lb = QLabel(label)
-        lb.setFont(theme.ui_font(9))
-        lb.setStyleSheet(f"color: {theme.C.TEXT_SECONDARY.name()};")
+        lb = theme.label(label, 9, theme.C.TEXT_SECONDARY)
         lb.setFixedWidth(132)
         row.addWidget(lb)
 
         if kind == "choice":
-            w = QComboBox()
-            w.setStyleSheet(INPUT_QSS)
-            w.setFont(theme.ui_font(9))
+            w = make_combo()
             for proto in all_protocols():
                 w.addItem(i18n.T(proto.label), proto.id)
             idx = w.findData(self.profile.get(key, ""))
             w.setCurrentIndex(max(0, idx))
             w.currentIndexChanged.connect(lambda *_: self._on_protocol())
         elif kind == "bool":
-            w = QComboBox()
-            w.setStyleSheet(INPUT_QSS)
-            w.setFont(theme.ui_font(9))
+            w = make_combo()
             w.addItem(i18n.T("是"), True)
             w.addItem(i18n.T("否"), False)
             idx = w.findData(bool(self.profile.get(key, False)))
             w.setCurrentIndex(max(0, idx))
         else:
             w = QLineEdit()
-            w.setStyleSheet(INPUT_QSS)
+            w.setStyleSheet(theme.INPUT_QSS)
             w.setFont(theme.ui_font(9))
             w.setText(self._format(key, kind))
         self._editors[key] = w
@@ -1212,23 +1057,7 @@ class ProfileDialog(QDialog):
         return row
 
     def _build_params(self):
-        while self.param_box.count():
-            item = self.param_box.takeAt(0)
-            layout = item.layout()
-            if layout is not None:
-                while layout.count():
-                    child = layout.takeAt(0)
-                    w = child.widget()
-                    if w is not None:
-                        w.hide()
-                        w.setParent(None)
-                        w.deleteLater()
-                layout.deleteLater()
-            widget = item.widget()
-            if widget is not None:
-                widget.hide()
-                widget.setParent(None)
-                widget.deleteLater()
+        clear_layout(self.param_box)
         # 清掉已失效的编辑器引用
         self._editors = {k: v for k, v in self._editors.items()
                          if k in {f[0] for f in self.BASE_FIELDS}}
@@ -1340,7 +1169,7 @@ class ProfileDialog(QDialog):
             try:
                 data = json.loads(self.json_box.toPlainText())
             except Exception as exc:               # noqa: BLE001
-                self.json_box.setStyleSheet(INPUT_QSS + "border: 1px solid #C42B1C;")
+                self.json_box.setStyleSheet(theme.INPUT_QSS + "border: 1px solid #C42B1C;")
                 self.json_box.setToolTip(i18n.TF("JSON 解析失败：{}", exc))
                 return
             if not isinstance(data, dict):

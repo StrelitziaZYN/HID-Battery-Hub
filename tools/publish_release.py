@@ -18,11 +18,9 @@ token 只在本进程内存里用，不落盘、不写进 .git/config。
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -33,45 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.branding import APP_NAME, EXE_STEM, VERSION  # noqa: E402
-
-API = "https://api.github.com"
-UPLOAD = "https://uploads.github.com"
-
-
-def token_from_git() -> str:
-    """从 git 凭据管理器取已缓存的 GitHub 凭据（不打印）。"""
-    try:
-        out = subprocess.run(
-            ["git", "credential", "fill"],
-            input="protocol=https\nhost=github.com\n\n",
-            text=True, capture_output=True, timeout=30, cwd=ROOT,
-        ).stdout
-    except Exception:                                          # noqa: BLE001
-        return ""
-    for line in out.splitlines():
-        if line.startswith("password="):
-            return line.split("=", 1)[1].strip()
-    return ""
-
-
-def api(method: str, url: str, token: str, body: dict | None = None):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method)
-    req.add_header("Authorization", f"Bearer {token}")
-    req.add_header("Accept", "application/vnd.github+json")
-    req.add_header("X-GitHub-Api-Version", "2022-11-28")
-    if data:
-        req.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            raw = resp.read()
-            return resp.status, (json.loads(raw.decode() or "{}") if raw else {})
-    except urllib.error.HTTPError as e:
-        raw = e.read().decode(errors="ignore")
-        try:
-            return e.code, json.loads(raw)
-        except json.JSONDecodeError:
-            return e.code, {"message": raw[:300]}
+from tools._gh import API, api, sha256, token_from_git  # noqa: E402
 
 
 def upload_asset(upload_url: str, token: str, path: Path) -> tuple[int, dict]:
@@ -119,14 +79,6 @@ def release_body(assets: list[Path]) -> str:
     lines += ["", "完整变更见 [CHANGELOG.md](https://github.com/StrelitziaZYN/HID-Battery-Hub/blob/main/CHANGELOG.md)，"
               "使用与疑难解答见 [README.md](https://github.com/StrelitziaZYN/HID-Battery-Hub#readme)。"]
     return "\n".join(lines)
-
-
-def sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def main() -> int:

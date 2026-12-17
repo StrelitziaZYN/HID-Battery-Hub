@@ -57,18 +57,6 @@ class Protocol:
         """向已经打开的设备查询一次电量。"""
         raise NotImplementedError
 
-    def config_template(self) -> Dict[str, Any]:
-        """新建接口时写进 profiles.json 的骨架。"""
-        return {
-            "id": self.id,
-            "name": self.label,
-            "vendor_id": 0,
-            "enabled": True,
-            "usage_pages": list(self.usage_pages),
-            "protocol": self.id,
-            "models": {},
-        }
-
     def __repr__(self) -> str:                # pragma: no cover
         return f"<Protocol {self.id}>"
 

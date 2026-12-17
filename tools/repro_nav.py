@@ -8,7 +8,6 @@
 """
 import os
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -18,13 +17,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from app import theme  # noqa: E402
 from app.console import ConsoleWindow  # noqa: E402
 from app.profiles import load_config  # noqa: E402
-
-
-def pump(app, ms=600):
-    end = time.monotonic() + ms / 1000.0
-    while time.monotonic() < end:
-        app.processEvents()
-        time.sleep(0.01)
+from tools._ui import pump  # noqa: E402
 
 
 app = QApplication(sys.argv)

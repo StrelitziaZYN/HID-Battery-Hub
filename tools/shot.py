@@ -23,18 +23,14 @@ from app.scanner import scan_devices  # noqa: E402
 from app.console import ConsoleWindow  # noqa: E402
 from app.settings_page import ProtocolPicker  # noqa: E402
 from app.ui import Flyout  # noqa: E402
+from tools._ui import pump  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shots")
 
 
 def _settle(app: QApplication, ms: int = 320):
     """等进场动效跑完再截图，否则会拍到淡入到一半的半透明界面。"""
-    import time
-
-    end = time.monotonic() + ms / 1000.0
-    while time.monotonic() < end:
-        app.processEvents()
-        time.sleep(0.01)
+    pump(app, ms)
 
 
 def _demo_icon(path: str) -> None:

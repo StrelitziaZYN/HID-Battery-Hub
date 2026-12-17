@@ -1,7 +1,6 @@
 """端到端冒烟：托盘 → 弹出面板 → 设备行 → 提示词 → 独立窗口（统计/设置）→ 失焦收起。"""
 import os
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -11,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from app import theme
 from app.prompt_page import PromptDialog
 from main import TrayApp
+from tools._ui import pump
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shots")
 os.makedirs(OUT, exist_ok=True)
@@ -21,10 +21,7 @@ ta = TrayApp(app)
 
 
 def wait(ms=400):
-    end = time.monotonic() + ms / 1000.0
-    while time.monotonic() < end:
-        app.processEvents()
-        time.sleep(0.02)
+    pump(app, ms, interval=0.02)
 
 
 def step1():
@@ -81,7 +78,7 @@ def step2():
     print("device_clicked ->", state["clicked"])
 
     # 刷新重绘：设备列表变化时窗口高度要跟着变，且内容不能溢出
-    keep = list(page._devices)
+    keep = page.devices()
     h_dev = ta.flyout.height()
     page.set_devices([])
     wait(260)
@@ -95,7 +92,7 @@ def step2():
     print(f"刷新重绘：高度 {h_dev}→{h_empty}→{h_back} | 内容未溢出 {fit_empty},{fit_back} "
           f"| 行数 {page.row_count()}/{len(keep)}")
 
-    dlg = PromptDialog(ta.config, page._devices[0] if rows else None)
+    dlg = PromptDialog(ta.config, page.devices()[0] if rows else None)
     text = dlg.text.toPlainText()
     print("prompt dialog: devices =", dlg.combo.count(),
           "| lines =", len(text.splitlines()),

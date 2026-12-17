@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 from .i18n import T, TF
 from .paths import APP_DIR, CONFIG_DIR
@@ -152,10 +152,7 @@ def load_config() -> Dict[str, Any]:
         data = default_config()
 
     if _migrate(data):
-        try:
-            save_config(data)
-        except Exception:                          # noqa: BLE001
-            pass
+        save_config_quiet(data)
 
     data.setdefault("profiles", [])
     data.setdefault("refresh_interval", 60)
@@ -178,8 +175,13 @@ def save_config(data: Dict[str, Any]) -> None:
     os.replace(tmp, PROFILE_PATH)
 
 
-def profiles(data: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return [p for p in data.get("profiles", []) if p.get("enabled", True)]
+def save_config_quiet(data: Dict[str, Any]) -> bool:
+    """尽量保存配置：失败不抛异常（界面改动照常生效，只是本次没落盘）。"""
+    try:
+        save_config(data)
+        return True
+    except Exception:                              # noqa: BLE001
+        return False
 
 
 def new_profile(protocol_id: str, vendor_id: int = 0, index: int = 0) -> Dict[str, Any]:

@@ -24,6 +24,7 @@ from app.icons import COLOR_CRIT, COLOR_WARN, battery_pixmap, level_color  # noq
 from app.profiles import default_config, load_config          # noqa: E402
 from app.protocols import all_protocols, get_protocol     # noqa: E402
 from app.protocols.registry import LEGACY_IDS, resolve_id   # noqa: E402
+from tools._ui import pump                                    # noqa: E402
 
 RESULTS: list[tuple[bool, str]] = []
 _APP = None                                        # QPixmap 需要有 GUI 应用实例，且必须常驻
@@ -488,11 +489,7 @@ def t_flyout_resize():
 
 def _pump(ms: int):
     """跑一小段事件循环（读取状态流转要靠定时器 + 线程回包）。"""
-    app = _ensure_app()
-    end = time.monotonic() + ms / 1000.0
-    while time.monotonic() < end:
-        app.processEvents()
-        time.sleep(0.01)
+    pump(_ensure_app(), ms)
 
 
 def t_reading_state():
@@ -747,7 +744,9 @@ def t_panel_opacity():
 
     old = motion.state()
     real_save = settings_page.save_config
+    real_save_quiet = settings_page.save_config_quiet
     settings_page.save_config = lambda *a, **k: None   # 用例不该碰真实配置文件
+    settings_page.save_config_quiet = lambda *a, **k: True
     try:
         # 1) 范围夹取：越界/非数字都不能把界面搞坏
         assert motion.clamp_opacity(5) == motion.OPACITY_MIN
@@ -850,6 +849,7 @@ def t_panel_opacity():
                   f" 50%→{theme.panel_fill('mica', 50).alpha()} / 预览面板实时联动")
     finally:
         settings_page.save_config = real_save
+        settings_page.save_config_quiet = real_save_quiet
         motion.configure(old)
     return detail
 

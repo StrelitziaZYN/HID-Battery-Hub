@@ -12,8 +12,10 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (QBrush, QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap,
                            QPolygonF)
 
-WARN_PERCENT = 30
-CRITICAL_PERCENT = 15
+from . import theme
+
+WARN_PERCENT = theme.BATTERY_WARN
+CRITICAL_PERCENT = theme.BATTERY_CRITICAL
 
 COLOR_WARN = QColor(0xE8, 0x9C, 0x0A)              # 琥珀黄
 COLOR_CRIT = QColor(0xD9, 0x2D, 0x35)              # 告警红

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from . import icon_store
-from .hid_core import HidInterface, enumerate_interfaces, guess_device_type, load_caps
+from . import i18n, icon_store
+from .hid_core import BatteryReading, HidInterface, enumerate_interfaces, guess_device_type, load_caps
 from .protocols import get_protocol, query_device
 
 # 已知厂商名（HID 描述符里 manufacturer_string 为空时兜底）
@@ -50,6 +50,29 @@ def icon_for(device: Dict[str, Any]) -> Optional[str]:
     return icon_store.resolve(device.get("vendor_id", 0), pid)
 
 
+def _reading_fields(reading: BatteryReading, iface: HidInterface,
+                    profile: Dict[str, Any]) -> Dict[str, Any]:
+    """一次成功读数 → 设备字典共用字段（扫描与补读共用同一套换算）。"""
+    return {
+        "percent": reading.percent,
+        "charging": bool(reading.charging),
+        "connection": reading.connection,
+        "real_vid": reading.real_vid,
+        "real_pid": reading.real_pid,
+        "model": _model_name(profile, reading.real_pid, iface.product_string),
+        "latency_ms": round(reading.latency_ms, 1),
+        "raw": reading.raw.hex(" ") if reading.raw else "",
+    }
+
+
+def _attach_icon(device: Dict[str, Any]) -> Dict[str, Any]:
+    """按「VID + 真机型号 PID」挂上用户上传的图标（没有则 None）。"""
+    pid = device.get("real_pid") or device["product_id"]
+    device["icon_key"] = icon_store.key_of(device["vendor_id"], pid)
+    device["icon_path"] = icon_store.resolve(device["vendor_id"], pid)
+    return device
+
+
 def _pid_ok(profile: Dict[str, Any], interface: HidInterface) -> bool:
     """接口配置里可选的 product_ids 白名单（同一 VID 下有多个产品时用来精确匹配）。"""
     pids = [int(x) for x in (profile.get("product_ids") or [])]
@@ -85,7 +108,8 @@ def scan_devices(config: Dict[str, Any]) -> List[Dict[str, Any]]:
                 continue
             seen.add(uid)
 
-            model = _model_name(profile, reading.real_pid, iface.product_string)
+            fields = _reading_fields(reading, iface, profile)
+            model = fields["model"]
             product = _clean_product(iface.product_string)
             device = {
                 "uid": uid,
@@ -96,24 +120,16 @@ def scan_devices(config: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "device_type": guess_device_type(iface.product_string),
                 "vendor_id": iface.vendor_id,
                 "product_id": iface.product_id,
-                "real_vid": reading.real_vid,
-                "real_pid": reading.real_pid,
-                "percent": reading.percent,
-                "charging": bool(reading.charging),
-                "connection": reading.connection,
+                **fields,
                 "profile_id": profile.get("id", ""),
                 "profile_name": profile.get("name", ""),
                 "protocol": profile.get("protocol", ""),
                 "usage_page": iface.usage_page,
                 "path": iface.path,
                 "serial_number": iface.serial_number,
-                "latency_ms": round(reading.latency_ms, 1),
-                "raw": reading.raw.hex(" ") if reading.raw else "",
                 "error": "",
             }
-            device["icon_key"] = icon_store.key_of(
-                device["vendor_id"], device["real_pid"] or device["product_id"])
-            device["icon_path"] = icon_for(device)
+            _attach_icon(device)
             results.append(device)
     return results
 
@@ -210,27 +226,37 @@ def enrich(device: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, Any]:
         if not reading.ok:
             continue
         device = dict(device)
-        device.update({
-            "percent": reading.percent,
-            "charging": bool(reading.charging),
-            "connection": reading.connection,
-            "real_vid": reading.real_vid,
-            "real_pid": reading.real_pid,
-            "model": _model_name(profile, reading.real_pid, iface.product_string),
-            "raw": reading.raw.hex(" ") if reading.raw else "",
-            "latency_ms": round(reading.latency_ms, 1),
-        })
-        device["icon_key"] = icon_store.key_of(device["vendor_id"],
-                                               reading.real_pid or device["product_id"])
-        device["icon_path"] = icon_store.path_of(device["icon_key"])
+        device.update(_reading_fields(reading, iface, profile))
+        _attach_icon(device)
         return device
     return device
 
 
-def connection_label(connection, supported: bool = True) -> str:
+#: 连接方式 → (完整文案, 短文案)
+_CONN_LABELS = {
+    1: ("有线 USB", "有线"),
+    2: ("2.4G 无线", "2.4G"),
+    3: ("蓝牙", "蓝牙"),
+}
+
+
+def connection_label(connection, supported: bool = True, short: bool = False,
+                     unknown: str = "", translate_unknown: bool = True) -> str:
+    """连接方式显示文案（全项目唯一来源）。
+
+    - 未接入协议或还没读到连接方式：固定提示（给了 `unknown` 则用它）；
+    - 已知连接方式：返回翻译后的完整文案（默认）或短文案；
+    - 其它值：给了 `unknown` 就用它，否则「未知（原始值）」
+      （`translate_unknown=False` 保留历史行为：未知值不做翻译）。
+    """
     if not supported or connection is None:
-        return "未读取（尚未接入协议）"
-    return {1: "有线 USB", 2: "2.4G 无线", 3: "蓝牙"}.get(connection, f"未知（{connection}）")
+        return i18n.T(unknown) if unknown else "未读取（尚未接入协议）"
+    labels = _CONN_LABELS.get(connection)
+    if labels is not None:
+        return i18n.T(labels[1] if short else labels[0])
+    if unknown:
+        return i18n.T(unknown)
+    return i18n.TF("未知（{}）", connection) if translate_unknown else f"未知（{connection}）"
 
 
 # --------------------------------------------------------------------------- #

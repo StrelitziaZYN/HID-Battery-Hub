@@ -6,7 +6,7 @@ A tiny Windows tray utility that reads the **battery level** of wireless mice, k
 
 Single portable EXE — unzip and run. No drivers, no administrator rights.
 
-Current version **v1.6.0** · [Download the latest release](https://github.com/StrelitziaZYN/HID-Battery-Hub/releases/latest)
+Current version **v1.6.1** · [Download the latest release](https://github.com/StrelitziaZYN/HID-Battery-Hub/releases/latest)
 
 ## Features
 

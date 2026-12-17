@@ -14,18 +14,20 @@ import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QScrollArea,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
 
 from . import history, i18n, theme
 from .chart import LineChart
-from .profiles import save_config
+from .profiles import save_config_quiet
 from .scanner import connection_label
-from .widgets import DragArea, FlatButton, IconButton, Segmented, Surface
+from .widgets import (FlatButton, IconButton, PageHeader, Segmented, Surface,
+                      make_combo, make_scroll_area)
 
 RANGE_LABELS = [("24h", "24 小时"), ("7d", "7 天"), ("30d", "30 天")]
-RECORD_OPTIONS = (("5 分钟", 300), ("10 分钟", 600),
-                  ("30 分钟", 1800), ("1 小时", 3600))
+#: 记录间隔（秒）→ 下拉文案；秒数集合以 history.INTERVALS 为唯一来源
+_RECORD_LABELS = {300: "5 分钟", 600: "10 分钟", 1800: "30 分钟", 3600: "1 小时"}
+RECORD_OPTIONS = tuple((_RECORD_LABELS.get(sec, f"{sec} 秒"), sec)
+                       for sec in history.INTERVALS)
 
 
 def _duration(hours: float) -> str:
@@ -65,53 +67,24 @@ class HistoryPage(QWidget):
                                 0 if embedded else 16, 0 if embedded else 14)
         root.setSpacing(0)
 
-        head = DragArea() if not embedded else QWidget()
-        head_lay = QHBoxLayout(head)
-        head_lay.setContentsMargins(0, 0, 0, 0)
-        head_lay.setSpacing(4)
-        self.btn_back = IconButton(theme.ICON["back"], size=28, icon_size=9, tooltip=i18n.T("返回"))
-        self.btn_back.clicked.connect(lambda *_: self.back_requested.emit())
-        head_lay.addWidget(self.btn_back)
-        if embedded:
-            self.btn_back.hide()
-        title_col = QVBoxLayout()
-        title_col.setContentsMargins(0, 0, 0, 0)
-        title_col.setSpacing(2)
-        title = QLabel(i18n.T("电量统计"))
-        title.setFont(theme.ui_font(13, QFont.Weight.DemiBold))
-        title.setStyleSheet(f"color: {theme.C.TEXT.name()}; background: transparent;")
-        title_col.addWidget(title)
-        subtitle = QLabel(i18n.T("续航趋势、掉电速率与采样间隔"))
-        subtitle.setFont(theme.ui_font(7))
-        subtitle.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()}; background: transparent;")
-        title_col.addWidget(subtitle)
-        head_lay.addLayout(title_col, 1)
-        self.btn_refresh = IconButton(theme.ICON["refresh"], size=28, icon_size=9, tooltip=i18n.T("刷新图表"))
+        self.header = PageHeader(i18n.T("电量统计"), i18n.T("续航趋势、掉电速率与采样间隔"),
+                                 embedded, spacing=4, right_margins=(0, 0, 0, 0),
+                                 right_spacing=0, subtitle_wrap=False, back_top=False,
+                                 drag=not embedded)
+        self.header.back_requested.connect(lambda: self.back_requested.emit())
+        self.btn_back = self.header.btn_back
+        self.btn_refresh = IconButton(theme.ICON["refresh"], size=28, icon_size=9,
+                                      tooltip=i18n.T("刷新图表"))
         self.btn_refresh.clicked.connect(lambda *_: self.refresh())
-        head_lay.addWidget(self.btn_refresh)
-        root.addWidget(head)
+        self.header.right.addWidget(self.btn_refresh)
+        root.addWidget(self.header)
         root.addSpacing(10)
 
         # ---------------- 可滚动内容 ---------------- #
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("QScrollArea{background:transparent;}"
-                                  "QScrollBar:vertical{width:6px;background:transparent;margin:2px 0;}"
-                                  "QScrollBar::handle:vertical{background:rgba(0,0,0,60);border-radius:3px;min-height:24px;}"
-                                  "QScrollBar::add-line, QScrollBar::sub-line{height:0;}")
-        self.host = QWidget()
-        self.host.setStyleSheet("background: transparent;")
-        self.body = QVBoxLayout(self.host)
-        self.body.setContentsMargins(0, 0, 8, 0)
-        self.body.setSpacing(0)
-        self.scroll.setWidget(self.host)
+        self.scroll, self.host, self.body = make_scroll_area((0, 0, 8, 0), 0)
         root.addWidget(self.scroll, 1)
 
-        self.combo = QComboBox()
-        self.combo.setStyleSheet(theme.INPUT_QSS)
-        self.combo.setFont(theme.ui_font(9))
+        self.combo = make_combo()
         self.combo.currentIndexChanged.connect(self._on_device_changed)
         self.body.addWidget(self.combo)
         self.body.addSpacing(8)
@@ -126,19 +99,14 @@ class HistoryPage(QWidget):
         rec = QHBoxLayout()
         rec.setContentsMargins(2, 0, 2, 0)
         rec.setSpacing(6)
-        rec_label = QLabel(i18n.T("记录间隔"))
-        rec_label.setFont(theme.ui_font(8))
-        rec_label.setStyleSheet(f"color: {theme.C.TEXT_SECONDARY.name()};")
-        self.record = QComboBox()
-        self.record.setStyleSheet(theme.INPUT_QSS)
-        self.record.setFont(theme.ui_font(8))
+        rec_label = theme.label(i18n.T("记录间隔"), 8, theme.C.TEXT_SECONDARY)
+        self.record = make_combo(font_size=8)
         self.record.setFixedWidth(96)
         for label, sec in RECORD_OPTIONS:
             self.record.addItem(i18n.T(label), sec)
         self.record.currentIndexChanged.connect(self._on_record_interval)
-        rec_hint = QLabel(i18n.TF("按此间隔采样，保留 {} 天", history.RETENTION_DAYS))
-        rec_hint.setFont(theme.ui_font(7))
-        rec_hint.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
+        rec_hint = theme.label(i18n.TF("按此间隔采样，保留 {} 天", history.RETENTION_DAYS), 7,
+                               theme.C.TEXT_TERTIARY)
         rec.addWidget(rec_label)
         rec.addWidget(self.record)
         rec.addStretch(1)
@@ -150,9 +118,7 @@ class HistoryPage(QWidget):
         self.body.addWidget(self.chart)
         self.body.addSpacing(6)
 
-        self.stats = QLabel("—")
-        self.stats.setFont(theme.ui_font(8))
-        self.stats.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
+        self.stats = theme.label("—", 8, theme.C.TEXT_TERTIARY)
         self.body.addWidget(self.stats)
         self.body.addSpacing(8)
 
@@ -161,13 +127,9 @@ class HistoryPage(QWidget):
         card_lay = QVBoxLayout(self.card)
         card_lay.setContentsMargins(12, 9, 12, 9)
         card_lay.setSpacing(2)
-        self.predict_title = QLabel("—")
-        self.predict_title.setFont(theme.ui_font(10, QFont.Weight.DemiBold))
-        self.predict_title.setStyleSheet(f"color: {theme.C.TEXT.name()};")
-        self.predict_sub = QLabel("")
+        self.predict_title = theme.label("—", 10, weight=QFont.Weight.DemiBold)
+        self.predict_sub = theme.label("", 7, theme.C.TEXT_TERTIARY)
         self.predict_sub.setWordWrap(True)
-        self.predict_sub.setFont(theme.ui_font(7))
-        self.predict_sub.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
         card_lay.addWidget(self.predict_title)
         card_lay.addWidget(self.predict_sub)
 
@@ -178,24 +140,19 @@ class HistoryPage(QWidget):
         card_lay.addWidget(self.card_sep)
         card_lay.addSpacing(8)
 
-        self.endurance_title = QLabel("—")
-        self.endurance_title.setFont(theme.ui_font(10, QFont.Weight.DemiBold))
-        self.endurance_title.setStyleSheet(f"color: {theme.C.TEXT.name()};")
-        self.endurance_sub = QLabel("")
+        self.endurance_title = theme.label("—", 10, weight=QFont.Weight.DemiBold)
+        self.endurance_sub = theme.label("", 7, theme.C.TEXT_TERTIARY)
         self.endurance_sub.setWordWrap(True)
-        self.endurance_sub.setFont(theme.ui_font(7))
-        self.endurance_sub.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
         card_lay.addWidget(self.endurance_title)
         card_lay.addWidget(self.endurance_sub)
         self.body.addWidget(self.card)
         self.body.addSpacing(10)
 
-        self.empty = QLabel(i18n.T("还没有历史记录。\n程序会按下方「记录间隔」自动采样，"
-                            "积累几次后这里会出现曲线和预测。"))
+        self.empty = theme.label(
+            i18n.T("还没有历史记录。\n程序会按下方「记录间隔」自动采样，"
+                   "积累几次后这里会出现曲线和预测。"), 8, theme.C.TEXT_TERTIARY)
         self.empty.setWordWrap(True)
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty.setFont(theme.ui_font(8))
-        self.empty.setStyleSheet(f"color: {theme.C.TEXT_TERTIARY.name()};")
         self.empty.hide()
         self.body.addWidget(self.empty)
 
@@ -231,7 +188,8 @@ class HistoryPage(QWidget):
         for dev in devices:
             label = dev["name"]
             if dev.get("last_conn") is not None:
-                label = f"{label} · {i18n.T(connection_label(dev['last_conn']))}"
+                label = (f"{label} · "
+                         f"{connection_label(dev['last_conn'], translate_unknown=False)}")
             self.combo.addItem(label, dev["did"])
         self.combo.blockSignals(False)
 
@@ -343,10 +301,7 @@ class HistoryPage(QWidget):
         except (TypeError, ValueError):
             return
         self.config["record_interval"] = value
-        try:
-            save_config(self.config)
-        except Exception:                          # noqa: BLE001
-            pass
+        save_config_quiet(self.config)
         self.config_changed.emit()
 
     def _clear_device(self) -> None:
@@ -378,12 +333,3 @@ class HistoryPage(QWidget):
         self.btn_clear_all.setText(i18n.T("全部清除"))
         self.btn_clear.setEnabled(bool(self._did))
         self.btn_clear_all.setEnabled(bool(history.devices()))
-
-    # ------------------------------------------------------------------ #
-    def preferred_height(self) -> int:
-        """页面内容高度（不含面板外框留白，由 Flyout._fit 叠加）。"""
-        lay = self.layout()
-        if lay is not None:
-            lay.activate()
-        need = lay.sizeHint().height() if lay is not None else 0
-        return max(need, 430)
